@@ -11,10 +11,10 @@ class Bars extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final boolean playing;
 
-    Bars(Context c, boolean playing) {
+    Bars(Context c, boolean playing, int color) {
         super(c);
         this.playing = playing;
-        paint.setColor(0xFF64D2FF);
+        paint.setColor(color);
     }
 
     @Override

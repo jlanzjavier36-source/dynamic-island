@@ -9,6 +9,7 @@ import android.media.session.MediaController;
 class Live {
     String key;
     Drawable icon;
+    boolean mono;                 // one-colour icon, tinted to the theme
     CharSequence title, text;
     PendingIntent open;
     Notification.Action[] actions;

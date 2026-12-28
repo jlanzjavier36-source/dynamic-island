@@ -5,4 +5,11 @@
 <color name="sub">@android:color/system_neutral2_200</color>
 <color name="accent">@android:color/system_accent1_200</color>
 <color name="on_accent">@android:color/system_accent1_800</color>
+<color name="island_bg">@android:color/system_accent1_800</color>
+<color name="island_fg">@android:color/system_accent1_50</color>
+<color name="island_sub">@android:color/system_accent2_200</color>
+<color name="island_accent">@android:color/system_accent1_200</color>
+<color name="island_on_accent">@android:color/system_accent1_900</color>
+<color name="island_chip">@android:color/system_accent1_700</color>
+<color name="island_error">#FFB4AB</color>
 </resources>

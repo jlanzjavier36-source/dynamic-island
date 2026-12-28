@@ -23,7 +23,9 @@ class Hero extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         gradient = new LinearGradient(0, 0, w, h,
-                new int[]{0xFF8C7BFF, 0xFF4F8DFD, 0xFF22D3C5}, null, Shader.TileMode.MIRROR);
+                new int[]{getContext().getColor(R.color.island_chip),
+                        getContext().getColor(R.color.island_accent),
+                        getContext().getColor(R.color.island_bg)}, null, Shader.TileMode.MIRROR);
         sky.setShader(gradient);
     }
 
@@ -43,14 +45,14 @@ class Hero extends View {
         t = t * t * (3 - 2 * t);
         float pw = (110 + 150 * t) * d, ph = (34 + 44 * t) * d;
         float left = (w - pw) / 2, top = (h - ph) / 2;
-        ink.setColor(0xFF000000);
+        ink.setColor(getContext().getColor(R.color.island_bg));
         canvas.drawRoundRect(left, top, left + pw, top + ph, ph / 2, ph / 2, ink);
 
         float cy = h / 2f, art = (18 + 26 * t) * d, edge = 10 * d + 8 * d * t;
-        ink.setColor(0xFFBF9CFF);
+        ink.setColor(getContext().getColor(R.color.island_accent));
         canvas.drawRoundRect(left + edge, cy - art / 2, left + edge + art, cy + art / 2,
                 art / 3, art / 3, ink);
-        ink.setColor(0xFF64D2FF);
+        
         for (int i = 0; i < 4; i++) {
             float bar = (float) (5 + 13 * Math.abs(Math.sin(now / 170.0 + i * 1.7))) * d;
             float x = left + pw - edge - (4 - i) * 6 * d;

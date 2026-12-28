@@ -98,6 +98,10 @@ public class MainActivity extends Activity {
         card(8, 28).addView(label("Tap the island to open it, tap again for the app. Swipe left or right to "
                 + "switch activities, up to hide. Hold the empty camera hole for quick tools.", 14, R.color.sub, false));
 
+        section("Look");
+        toggle("Match phone theme", "theme", true);
+        slider("Island transparency (right is more solid)", "op", 50, 100, 90, false);
+
         section("Fit to your camera");
         slider("Move up or down", "dy", -30, 60, 0, true);
         slider("Move left or right", "dx", -60, 60, 0, false);

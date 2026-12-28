@@ -5,4 +5,11 @@
 <color name="sub">#5F5E66</color>
 <color name="accent">#4F5B92</color>
 <color name="on_accent">#FFFFFF</color>
+<color name="island_bg">#DDE1FF</color>
+<color name="island_fg">#001452</color>
+<color name="island_sub">#444559</color>
+<color name="island_accent">#3F4C8C</color>
+<color name="island_on_accent">#FFFFFF</color>
+<color name="island_chip">#C3C9F5</color>
+<color name="island_error">#BA1A1A</color>
 </resources>

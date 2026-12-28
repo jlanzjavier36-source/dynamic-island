@@ -4,6 +4,8 @@ mkdir -p shots
 shot() { sleep 4; adb exec-out screencap -p > shots/$1.png; }
 adb install app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -W -n $P/.MainActivity; shot 01-setup
+adb shell "settings put secure theme_customization_overlay_packages '{\"android.theme.customization.system_palette\":\"34A853\",\"android.theme.customization.accent_color\":\"34A853\",\"android.theme.customization.color_source\":\"preset\",\"android.theme.customization.theme_style\":\"TONAL_SPOT\"}'"
+sleep 8
 adb shell cmd notification allow_listener $P/$P.NotifService
 adb shell settings put secure enabled_accessibility_services $P/$P.IslandService
 adb shell settings put secure accessibility_enabled 1
@@ -37,4 +39,7 @@ adb shell "cmd notification post -S bigtext -t 'Real message' tag 'Posted by the
 sleep 1; adb exec-out screencap -p > shots/real-notification.png
 adb shell cmd uimode night yes
 adb shell am start -W -n $P/.MainActivity; shot 03-setup-dark
+adb shell am force-stop $P; sleep 3
+adb shell settings put secure enabled_accessibility_services $P/$P.IslandService; sleep 5
+for d in player tools; do adb shell am start -n $P/.MainActivity --es demo $d; shot dark-$d; done
 adb logcat -d | grep -E -A15 'FATAL EXCEPTION|ANR in com.example' > shots/crashes.txt || true

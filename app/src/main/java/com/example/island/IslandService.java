@@ -21,6 +21,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
+import android.graphics.drawable.InsetDrawable;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioDeviceCallback;
@@ -63,8 +64,6 @@ public class IslandService extends AccessibilityService {
     static IslandService instance;
 
     private static final int COMPACT = 0, EXPANDED = 1, ALERT = 2, EVENT = 3, TOOLS = 4;
-    private static final int GREEN = 0xFF32D74B, ORANGE = 0xFFFF9F0A, RED = 0xFFFF453A,
-            BLUE = 0xFF64D2FF, PURPLE = 0xFFBF9CFF, GREY = 0xFFAAAAAA;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final HashSet<String> dismissed = new HashSet<>();
@@ -79,7 +78,8 @@ public class IslandService extends AccessibilityService {
     private String shown = "";     // what is on screen, to avoid needless animation
     private Live alert, recent;    // recent: last message, still swipeable for a minute
     private String eventLeft, eventRight;
-    private int eventColor;
+    private int eventIcon;
+    private boolean eventBad;
     private long startedAt, stopwatch, pausedAt;
 
     private final Runnable collapse = () -> { alert = null; mode = COMPACT; render(); };
@@ -91,25 +91,25 @@ public class IslandService extends AccessibilityService {
             if (isInitialStickyBroadcast()) return;
             switch (a) {
                 case Intent.ACTION_POWER_CONNECTED:
-                    event("⚡ Charging", battery() + "%", GREEN);
+                    event(R.drawable.ms_bolt, "Charging", battery() + "%");
                     break;
                 case Intent.ACTION_BATTERY_LOW:
-                    event("Low Battery", battery() + "%", RED);
+                    event(R.drawable.ms_battery_alert, "Low battery", battery() + "%");
                     break;
                 case AudioManager.RINGER_MODE_CHANGED_ACTION:
                     int r = i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, AudioManager.RINGER_MODE_NORMAL);
-                    if (r == AudioManager.RINGER_MODE_SILENT) event("🔕 Silent", "On", RED);
-                    else if (r == AudioManager.RINGER_MODE_VIBRATE) event("📳 Vibrate", "On", ORANGE);
-                    else event("🔔 Ring", "On", Color.WHITE);
+                    if (r == AudioManager.RINGER_MODE_SILENT) event(R.drawable.ms_volume_off, "Silent", "On");
+                    else if (r == AudioManager.RINGER_MODE_VIBRATE) event(R.drawable.ms_vibration, "Vibrate", "On");
+                    else event(R.drawable.ms_notifications_active, "Ring", "On");
                     break;
                 case NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED:
                     boolean dnd = ((NotificationManager) getSystemService(NOTIFICATION_SERVICE))
                             .getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL;
-                    event("🌙 Do Not Disturb", dnd ? "On" : "Off", PURPLE);
+                    event(R.drawable.ms_do_not_disturb_on, "Do Not Disturb", dnd ? "On" : "Off");
                     break;
                 case Intent.ACTION_USER_PRESENT:
                     dismissed.clear();
-                    event("🔓", "Unlocked", Color.WHITE);
+                    event(R.drawable.ms_lock_open, "", "Unlocked");
                     break;
                 default:   // screen off: drop any message content
                     dismissed.clear();
@@ -123,7 +123,7 @@ public class IslandService extends AccessibilityService {
         @Override public void onTorchModeChanged(String id, boolean on) {
             Boolean before = torches.put(id, on);
             if (!on) dismissed.remove("torch");
-            if (before != null && before != on) event("🔦 Flashlight", on ? "On" : "Off", ORANGE);
+            if (before != null && before != on) event(R.drawable.ms_flashlight_on, "Flashlight", on ? "On" : "Off");
         }
     };
 
@@ -136,7 +136,7 @@ public class IslandService extends AccessibilityService {
                         || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
                         || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
                         || t == AudioDeviceInfo.TYPE_USB_HEADSET)) {
-                    event("🎧 " + d.getProductName(), "Connected", GREEN);
+                    event(R.drawable.ms_headphones, String.valueOf(d.getProductName()), "Connected");
                     return;
                 }
             }
@@ -241,11 +241,12 @@ public class IslandService extends AccessibilityService {
         update();
     }
 
-    void event(String left, String right, int color) {
+    void event(int icon, String left, String right) {
         if (island == null || pref("events", 1) == 0 || mode == ALERT) return;
         eventLeft = left;
         eventRight = right;
-        eventColor = color;
+        eventIcon = icon;
+        eventBad = icon == R.drawable.ms_battery_alert;
         mode = EVENT;
         shown = "";
         render();
@@ -278,7 +279,8 @@ public class IslandService extends AccessibilityService {
         timer.text = "Pasta";
         timer.chrono = timer.countDown = true;
         timer.when = System.currentTimeMillis() + 299000;
-        timer.icon = getDrawable(R.mipmap.ic_launcher);
+        timer.icon = getDrawable(R.drawable.ms_timer);
+        timer.mono = true;
         if (what.equals("music") || what.equals("player")) demos.add(music);
         if (what.equals("timer")) demos.add(timer);
         if (what.equals("split")) { demos.add(timer); demos.add(music); }
@@ -291,7 +293,7 @@ public class IslandService extends AccessibilityService {
             mode = ALERT;
         }
         if (what.equals("tools")) mode = TOOLS;
-        if (what.equals("charging")) event("⚡ Charging", "80%", GREEN);
+        if (what.equals("charging")) event(R.drawable.ms_bolt, "Charging", "80%");
         render();
         handler.postDelayed(clearDemo, 12000);
     }
@@ -312,6 +314,7 @@ public class IslandService extends AccessibilityService {
         if (max > 0) l.progress = (int) (1000L * n.extras.getInt(Notification.EXTRA_PROGRESS) / max);
         Icon icon = n.getLargeIcon() != null ? n.getLargeIcon() : n.getSmallIcon();
         if (icon != null) l.icon = icon.loadDrawable(this);
+        l.mono = n.getLargeIcon() == null && l.icon != null;
         if (l.icon == null) l.icon = appIcon(s.getPackageName());
         return l;
     }
@@ -379,7 +382,8 @@ public class IslandService extends AccessibilityService {
         l.text = "Running";
         l.chrono = true;
         l.when = stopwatch;
-        l.icon = getDrawable(R.mipmap.ic_launcher);
+        l.icon = getDrawable(R.drawable.ms_timer);
+        l.mono = true;
         l.stop = () -> { stopwatch = 0; collapse.run(); };
         return l;
     }
@@ -389,7 +393,8 @@ public class IslandService extends AccessibilityService {
         l.key = "torch";
         l.title = "Flashlight";
         l.text = "On";
-        l.icon = getDrawable(R.drawable.ic_torch);
+        l.icon = getDrawable(R.drawable.ms_flashlight_on);
+        l.mono = true;
         l.stopLabel = "Turn off";
         l.stop = () -> { setTorch(false); collapse.run(); };
         return l;
@@ -574,6 +579,9 @@ public class IslandService extends AccessibilityService {
                 == Configuration.ORIENTATION_LANDSCAPE;
         island.setVisibility(landscape ? View.GONE : View.VISIBLE);
 
+        island.bg.setColor(surface());
+        side.bg.setColor(surface());
+        side.bg.setAlpha(opacity());
         List<Live> list = items();
         Live a = find(list, focus);
         if (mode == EXPANDED && a == null) mode = COMPACT;
@@ -594,7 +602,14 @@ public class IslandService extends AccessibilityService {
             w = full;
             h = dp(166);
         } else if (mode == EVENT) {
-            content = row(text(eventLeft, Color.WHITE, 13), text(eventRight, eventColor, 13), dp(96));
+            LinearLayout left = new LinearLayout(this);
+            left.setGravity(Gravity.CENTER_VERTICAL);
+            int tint = color(eventBad ? R.color.island_error : R.color.island_accent);
+            left.addView(symbol(eventIcon, tint), new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView label = text(eventLeft, fg(), 13);
+            label.setPadding(dp(6), 0, 0, 0);
+            left.addView(label);
+            content = row(left, text(eventRight, tint, 13), dp(110));
             w = Math.min(full, pillW + dp(170));
         } else if (mode == EXPANDED) {
             key = a.key;
@@ -604,16 +619,16 @@ public class IslandService extends AccessibilityService {
         } else if (a != null) {
             key = a.key;
             View right;
-            if (a.media) right = new Bars(this, a.playing);
+            if (a.media) right = new Bars(this, a.playing, accent());
             else if (a.chrono) right = chrono(a, 13);
-            else if (a.progress >= 0) right = text(a.progress / 10 + "%", BLUE, 13);
-            else if (a.stop != null) right = text("On", ORANGE, 13);
+            else if (a.progress >= 0) right = text(a.progress / 10 + "%", accent(), 13);
+            else if (a.stop != null) right = text("On", accent(), 13);
             else {
-                TextView from = text(a.title, GREEN, 13);
+                TextView from = text(a.title, accent(), 13);
                 from.setMaxWidth(dp(64));
                 right = from;
             }
-            content = row(picture(a.icon), right, -2);
+            content = row(picture(a), right, -2);
             w = pillW + dp(96);
         }
 
@@ -639,7 +654,7 @@ public class IslandService extends AccessibilityService {
         side.setVisibility(split ? View.VISIBLE : View.GONE);
         if (split) {
             Live b = list.get((list.indexOf(a) + 1) % list.size());
-            side.addView(picture(b.icon), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+            side.addView(picture(b), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
             sideLp.width = sideLp.height = pillH;
             int gap = w / 2 + dp(6) + pillH / 2;
             sideLp.x = x + gap + pillH / 2 <= screen / 2 ? x + gap : x - gap;
@@ -648,7 +663,8 @@ public class IslandService extends AccessibilityService {
             wm.updateViewLayout(side, sideLp);
         }
 
-        String now = mode + key + w + "x" + h + "@" + x + "," + y + idle;
+        if (!idle) island.bg.setAlpha(opacity());
+        String now = mode + key + surface() + " " + opacity() + " " + w + "x" + h + "@" + x + "," + y + idle;
         boolean changed = !now.equals(shown);
         shown = now;
         island.removeAllViews();
@@ -673,7 +689,7 @@ public class IslandService extends AccessibilityService {
     private void morph(int w, int h, int x, int y, boolean idle) {
         if (anim != null) anim.cancel();
         final int w0 = lp.width, h0 = lp.height, x0 = lp.x, y0 = lp.y;
-        if (!idle) island.bg.setAlpha(255);
+        if (!idle) island.bg.setAlpha(opacity());
         anim = ValueAnimator.ofFloat(0, 1);
         anim.setDuration(480);
         anim.setInterpolator(new OvershootInterpolator(1.4f));
@@ -710,7 +726,7 @@ public class IslandService extends AccessibilityService {
         Chronometer c = new Chronometer(this);
         c.setBase(SystemClock.elapsedRealtime() + (l.when - System.currentTimeMillis()));
         c.setCountDown(l.countDown);
-        c.setTextColor(l.call ? GREEN : ORANGE);
+        c.setTextColor(accent());
         c.setTextSize(size);
         c.start();
         return c;
@@ -719,12 +735,12 @@ public class IslandService extends AccessibilityService {
     private View header(Live l, int picture, View end) {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(picture(l.icon), new LinearLayout.LayoutParams(dp(picture), dp(picture)));
+        top.addView(picture(l), new LinearLayout.LayoutParams(dp(picture), dp(picture)));
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(dp(12), 0, dp(8), 0);
-        words.addView(text(l.title, Color.WHITE, 16));
-        words.addView(text(l.text, GREY, 13));
+        words.addView(text(l.title, fg(), 16));
+        words.addView(text(l.text, sub(), 13));
         top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (end != null) top.addView(end);
         return top;
@@ -738,16 +754,13 @@ public class IslandService extends AccessibilityService {
                     android.R.attr.progressBarStyleHorizontal);
             p.setMax(1000);
             p.setProgress(l.progress);
-            p.setProgressTintList(ColorStateList.valueOf(BLUE));
+            p.setProgressTintList(ColorStateList.valueOf(accent()));
             col.addView(p, new LinearLayout.LayoutParams(-1, dp(14)));
         }
         if (l.stop != null) {
-            TextView b = text(l.stopLabel, RED, 15);
+            TextView b = text(l.stopLabel, color(R.color.island_error), 15);
             b.setGravity(Gravity.CENTER);
-            GradientDrawable d = new GradientDrawable();
-            d.setColor(0xFF2C2C2E);
-            d.setCornerRadius(dp(18));
-            b.setBackground(d);
+            b.setBackground(chip(18));
             b.setOnClickListener(v -> l.stop.run());
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(36));
             p.topMargin = dp(12);
@@ -758,12 +771,9 @@ public class IslandService extends AccessibilityService {
             buttons.setPadding(0, dp(12), 0, 0);
             for (int k = 0; k < Math.min(3, l.actions.length); k++) {
                 Notification.Action action = l.actions[k];
-                TextView b = text(action.title, Color.WHITE, 14);
+                TextView b = text(action.title, fg(), 14);
                 b.setGravity(Gravity.CENTER);
-                GradientDrawable d = new GradientDrawable();
-                d.setColor(0xFF2C2C2E);
-                d.setCornerRadius(dp(18));
-                b.setBackground(d);
+                b.setBackground(chip(18));
                 b.setOnClickListener(v -> {
                     if (action.actionIntent != null) send(action.actionIntent);
                     collapse.run();
@@ -781,40 +791,43 @@ public class IslandService extends AccessibilityService {
         LinearLayout col = column();
         LinearLayout one = new LinearLayout(this), two = new LinearLayout(this);
         boolean lit = torches.containsValue(true);
-        tool(one, "🔦", lit ? "Torch off" : "Torch", () -> {
+        tool(one, R.drawable.ms_flashlight_on, lit ? "Torch off" : "Torch", () -> {
             setTorch(!lit);
         });
-        tool(one, "⏱", "Stopwatch", () -> {
+        tool(one, R.drawable.ms_timer, "Stopwatch", () -> {
             if (stopwatch == 0) stopwatch = System.currentTimeMillis();
             dismissed.remove("stopwatch");
         });
-        tool(one, "📷", "Camera", () -> {
+        tool(one, R.drawable.ms_photo_camera, "Camera", () -> {
             try {
                 startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception ignored) {}
         });
         if (Build.VERSION.SDK_INT >= 28) {
-            tool(one, "✂", "Screenshot", () -> handler.postDelayed(
+            tool(one, R.drawable.ms_screenshot, "Screenshot", () -> handler.postDelayed(
                     () -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT), 700));
-            tool(two, "🔒", "Lock", () -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN));
+            tool(two, R.drawable.ms_lock, "Lock", () -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN));
         }
-        tool(two, "🔔", "Alerts", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
-        tool(two, "⚙", "Settings", () -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS));
-        tool(two, "🔴", "Power", () -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG));
+        tool(two, R.drawable.ms_notifications, "Alerts", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
+        tool(two, R.drawable.ms_settings, "Settings", () -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS));
+        tool(two, R.drawable.ms_power_settings_new, "Power", () -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG));
         col.addView(one);
         col.addView(two);
         return col;
     }
 
-    private void tool(LinearLayout row, String symbol, String name, Runnable action) {
+    private void tool(LinearLayout row, int symbol, String name, Runnable action) {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
-        TextView s = text(symbol, Color.WHITE, 22), n = text(name, GREY, 11);
-        s.setGravity(Gravity.CENTER);
+        ImageView s = symbol(symbol, fg());
+        s.setScaleType(ImageView.ScaleType.CENTER);
+        s.setBackground(chip(22));
+        TextView n = text(name, sub(), 11);
         n.setGravity(Gravity.CENTER);
-        b.addView(s);
+        n.setPadding(0, dp(4), 0, 0);
+        b.addView(s, new LinearLayout.LayoutParams(dp(60), dp(44)));
         b.addView(n);
         b.setOnClickListener(v -> {
             handler.removeCallbacks(collapse);
@@ -822,7 +835,7 @@ public class IslandService extends AccessibilityService {
             action.run();
             update();
         });
-        row.addView(b, new LinearLayout.LayoutParams(0, dp(64), 1));
+        row.addView(b, new LinearLayout.LayoutParams(0, dp(70), 1));
     }
 
     /** The front camera cutout at the top of the screen, if the phone reports one. */
@@ -837,17 +850,18 @@ public class IslandService extends AccessibilityService {
 
     private View player(Live l) {
         LinearLayout col = column();
-        Bars bars = new Bars(this, l.playing);
+        Bars bars = new Bars(this, l.playing, accent());
         bars.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(20)));
         col.addView(header(l, 56, bars));
 
         LinearLayout time = new LinearLayout(this);
         time.setGravity(Gravity.CENTER_VERTICAL);
-        TextView at = text(clock(l.now()), GREY, 11), end = text(clock(l.duration), GREY, 11);
+        TextView at = text(clock(l.now()), sub(), 11), end = text(clock(l.duration), sub(), 11);
         SeekBar bar = new SeekBar(this);
         bar.setMax(1000);
-        bar.setProgressTintList(ColorStateList.valueOf(Color.WHITE));
-        bar.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        bar.setProgressTintList(ColorStateList.valueOf(accent()));
+        bar.setThumbTintList(ColorStateList.valueOf(accent()));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(sub()));
         if (l.duration > 0) bar.setProgress((int) (1000 * l.now() / l.duration));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int v, boolean user) {}
@@ -874,20 +888,26 @@ public class IslandService extends AccessibilityService {
         }, 500);
 
         LinearLayout buttons = new LinearLayout(this);
-        buttons.addView(control(R.drawable.ic_prev, l, c -> c.getTransportControls().skipToPrevious()));
-        buttons.addView(control(l.playing ? R.drawable.ic_pause : R.drawable.ic_play, l, c -> {
+        buttons.addView(control(R.drawable.ms_skip_previous, l, c -> c.getTransportControls().skipToPrevious()));
+        buttons.addView(control(l.playing ? R.drawable.ms_pause : R.drawable.ms_play_arrow, l, c -> {
             if (l.playing) c.getTransportControls().pause();
             else c.getTransportControls().play();
         }));
-        buttons.addView(control(R.drawable.ic_next, l, c -> c.getTransportControls().skipToNext()));
+        buttons.addView(control(R.drawable.ms_skip_next, l, c -> c.getTransportControls().skipToNext()));
         col.addView(buttons);
         return col;
     }
 
     private View control(int symbol, Live l, java.util.function.Consumer<MediaController> action) {
-        ImageView t = new ImageView(this);
-        t.setImageResource(symbol);
+        boolean main = symbol == R.drawable.ms_pause || symbol == R.drawable.ms_play_arrow;
+        ImageView t = symbol(symbol, color(main ? R.color.island_on_accent : R.color.island_fg));
         t.setScaleType(ImageView.ScaleType.CENTER);
+        if (main) {
+            GradientDrawable d = chip(24);
+            d.setColor(color(R.color.island_accent));
+            t.setBackground(new InsetDrawable(d, dp(24), 0, dp(24), 0));
+            t.setPadding(0, 0, 0, 0);
+        }
         t.setOnClickListener(v -> {
             v.setScaleX(0.6f);
             v.setScaleY(0.6f);
@@ -917,10 +937,11 @@ public class IslandService extends AccessibilityService {
         return t;
     }
 
-    private ImageView picture(Drawable d) {
+    private ImageView picture(Live l) {
         ImageView v = new ImageView(this);
-        v.setImageDrawable(d);
-        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.setImageDrawable(l.icon == null ? null : l.icon.mutate());
+        if (l.mono) v.setImageTintList(ColorStateList.valueOf(accent()));
+        v.setScaleType(l.mono ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         GradientDrawable round = new GradientDrawable();
         round.setCornerRadius(dp(8));
         v.setBackground(round);
@@ -950,6 +971,37 @@ public class IslandService extends AccessibilityService {
     private boolean locked() {
         return ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked();
     }
+
+    private ImageView symbol(int res, int color) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(res);
+        v.setImageTintList(ColorStateList.valueOf(color));
+        return v;
+    }
+
+    private GradientDrawable chip(int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color(R.color.island_chip));
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    // Colours come from the phone's theme (wallpaper colour and light/dark), unless switched off.
+    private boolean themed() { return pref("theme", 1) == 1; }
+    private int color(int res) {
+        Context c = this;
+        if (!themed()) {   // classic black island: always use the dark palette
+            Configuration night = new Configuration(getResources().getConfiguration());
+            night.uiMode = (night.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_YES;
+            c = createConfigurationContext(night);
+        }
+        return c.getColor(res);
+    }
+    private int surface() { return themed() ? color(R.color.island_bg) : Color.BLACK; }
+    private int fg() { return color(R.color.island_fg); }
+    private int sub() { return color(R.color.island_sub); }
+    private int accent() { return color(R.color.island_accent); }
+    private int opacity() { return Math.round(pref("op", 90) * 2.55f); }
 
     private int slop() { return ViewConfiguration.get(this).getScaledTouchSlop(); }
 
