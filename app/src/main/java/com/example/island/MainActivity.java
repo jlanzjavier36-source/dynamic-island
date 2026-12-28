@@ -55,6 +55,10 @@ public class MainActivity extends Activity {
 
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
+        GradientDrawable corners = new GradientDrawable();
+        corners.setCornerRadius(dp(22));
+        logo.setBackground(corners);
+        logo.setClipToOutline(true);
         add(logo, dp(72), dp(72), 24);
         add(label("Dynamic Island", 36, R.color.text, true), -1, -2, 16);
         boolean island = enabled("enabled_accessibility_services", IslandService.class);

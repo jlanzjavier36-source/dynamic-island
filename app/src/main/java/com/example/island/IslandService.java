@@ -236,7 +236,7 @@ public class IslandService extends AccessibilityService {
         mode = EVENT;
         shown = "";
         render();
-        later(2500);
+        later(3000);
     }
 
     /** Sample activities for the preview buttons. */
@@ -653,19 +653,20 @@ public class IslandService extends AccessibilityService {
         }, 500);
 
         LinearLayout buttons = new LinearLayout(this);
-        buttons.addView(control("⏮\uFE0E", l, c -> c.getTransportControls().skipToPrevious()));
-        buttons.addView(control(l.playing ? "⏸\uFE0E" : "▶\uFE0E", l, c -> {
+        buttons.addView(control(R.drawable.ic_prev, l, c -> c.getTransportControls().skipToPrevious()));
+        buttons.addView(control(l.playing ? R.drawable.ic_pause : R.drawable.ic_play, l, c -> {
             if (l.playing) c.getTransportControls().pause();
             else c.getTransportControls().play();
         }));
-        buttons.addView(control("⏭\uFE0E", l, c -> c.getTransportControls().skipToNext()));
+        buttons.addView(control(R.drawable.ic_next, l, c -> c.getTransportControls().skipToNext()));
         col.addView(buttons);
         return col;
     }
 
-    private View control(String symbol, Live l, java.util.function.Consumer<MediaController> action) {
-        TextView t = text(symbol, Color.WHITE, 28);
-        t.setGravity(Gravity.CENTER);
+    private View control(int symbol, Live l, java.util.function.Consumer<MediaController> action) {
+        ImageView t = new ImageView(this);
+        t.setImageResource(symbol);
+        t.setScaleType(ImageView.ScaleType.CENTER);
         t.setOnClickListener(v -> {
             if (l.controller != null) action.accept(l.controller);
             later(7000);

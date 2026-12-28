@@ -13,6 +13,8 @@ adb shell am start -W -n $P/.MainActivity; shot 02-setup-on
 for d in music player timer split message charging; do
   adb shell am start -n $P/.MainActivity --es demo $d; shot demo-$d
 done
+adb shell am start -n $P/.MainActivity --es demo charging
+sleep 1.5; adb exec-out screencap -p > shots/event-charging.png
 adb shell input keyevent KEYCODE_HOME
 sleep 12
 adb shell "cmd notification post -S bigtext -t 'Real message' tag 'Posted by the system shell'"
