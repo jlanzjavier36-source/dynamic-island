@@ -385,7 +385,15 @@ public class IslandService extends AccessibilityService {
                     && Math.hypot(e.getRawX() - x, e.getRawY() - y) > slop();
         }
 
+        private void press(float scale) {
+            animate().scaleX(scale).scaleY(scale).setDuration(180)
+                    .setInterpolator(new OvershootInterpolator()).start();
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) press(0.94f);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) press(1);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     x = e.getRawX(); y = e.getRawY(); held = false;
@@ -498,6 +506,13 @@ public class IslandService extends AccessibilityService {
         }
 
         boolean split = mode == COMPACT && list.size() > 1 && !landscape;
+        boolean wasSplit = side.getVisibility() == View.VISIBLE;
+        if (split && !wasSplit) {
+            side.setScaleX(0);
+            side.setScaleY(0);
+            side.animate().scaleX(1).scaleY(1).setStartDelay(150).setDuration(380)
+                    .setInterpolator(new OvershootInterpolator(2f)).start();
+        }
         side.removeAllViews();
         side.setVisibility(split ? View.VISIBLE : View.GONE);
         if (split) {
@@ -517,7 +532,12 @@ public class IslandService extends AccessibilityService {
             island.addView(content, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
             if (changed) {
                 content.setAlpha(0);
-                content.animate().alpha(1).setStartDelay(120).setDuration(180).start();
+                content.setScaleX(0.85f);
+                content.setScaleY(0.85f);
+                content.setTranslationY(-dp(6));
+                content.animate().alpha(1).scaleX(1).scaleY(1).translationY(0)
+                        .setStartDelay(110).setDuration(300)
+                        .setInterpolator(new OvershootInterpolator(1.2f)).start();
             }
         }
         if (changed) morph(w, h);
@@ -528,8 +548,8 @@ public class IslandService extends AccessibilityService {
         if (anim != null) anim.cancel();
         final int w0 = lp.width, h0 = lp.height;
         anim = ValueAnimator.ofFloat(0, 1);
-        anim.setDuration(420);
-        anim.setInterpolator(new OvershootInterpolator(1.1f));
+        anim.setDuration(480);
+        anim.setInterpolator(new OvershootInterpolator(1.4f));
         anim.addUpdateListener(v -> {
             if (island == null) return;
             float t = (float) v.getAnimatedValue();
@@ -668,6 +688,10 @@ public class IslandService extends AccessibilityService {
         t.setImageResource(symbol);
         t.setScaleType(ImageView.ScaleType.CENTER);
         t.setOnClickListener(v -> {
+            v.setScaleX(0.6f);
+            v.setScaleY(0.6f);
+            v.animate().scaleX(1).scaleY(1).setDuration(300)
+                    .setInterpolator(new OvershootInterpolator(3f)).start();
             if (l.controller != null) action.accept(l.controller);
             later(7000);
         });

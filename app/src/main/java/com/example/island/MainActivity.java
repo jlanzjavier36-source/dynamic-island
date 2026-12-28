@@ -11,9 +11,10 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.animation.OvershootInterpolator;
 import android.view.View;
 import android.view.WindowInsets;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -23,6 +24,7 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private LinearLayout root;
     private SharedPreferences prefs;
+    private boolean entered;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,14 +55,8 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(16), dp(16), dp(32));
 
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        GradientDrawable corners = new GradientDrawable();
-        corners.setCornerRadius(dp(22));
-        logo.setBackground(corners);
-        logo.setClipToOutline(true);
-        add(logo, dp(72), dp(72), 24);
-        add(label("Dynamic Island", 36, R.color.text, true), -1, -2, 16);
+        add(new Hero(this), -1, dp(190), 4);
+        add(label("Dynamic Island", 36, R.color.text, true), -1, -2, 20);
         boolean island = enabled("enabled_accessibility_services", IslandService.class);
         boolean notes = enabled("enabled_notification_listeners", NotifService.class);
         add(label(island && notes ? "Everything is ready." : "Finish the setup below to get started.",
@@ -87,6 +83,7 @@ public class MainActivity extends Activity {
                     else android.widget.Toast.makeText(this, "Turn on “Show the island” first",
                             android.widget.Toast.LENGTH_SHORT).show();
                 });
+                bouncy(b);
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(56), 1);
                 p.setMargins(dp(3), 0, dp(3), 0);
                 row.addView(b, p);
@@ -110,6 +107,17 @@ public class MainActivity extends Activity {
             return in;
         });
         setContentView(scroll);
+
+        if (!entered) {   // cards glide up one after another, first launch only
+            entered = true;
+            for (int i = 0; i < root.getChildCount(); i++) {
+                View v = root.getChildAt(i);
+                v.setAlpha(0);
+                v.setTranslationY(dp(40));
+                v.animate().alpha(1).translationY(0).setStartDelay(i * 35L).setDuration(450)
+                        .setInterpolator(new OvershootInterpolator(0.9f)).start();
+            }
+        }
     }
 
     private boolean enabled(String setting, Class<?> service) {
@@ -118,6 +126,20 @@ public class MainActivity extends Activity {
         for (String s : all.split(":"))
             if (new ComponentName(this, service).equals(ComponentName.unflattenFromString(s))) return true;
         return false;
+    }
+
+    /** Shrinks slightly while pressed, then springs back. */
+    private void bouncy(View view) {
+        view.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP
+                    || a == MotionEvent.ACTION_CANCEL) {
+                float scale = a == MotionEvent.ACTION_DOWN ? 0.95f : 1;
+                v.animate().scaleX(scale).scaleY(scale).setDuration(200)
+                        .setInterpolator(new OvershootInterpolator(2f)).start();
+            }
+            return false;
+        });
     }
 
     private void section(String title) {
@@ -137,6 +159,7 @@ public class MainActivity extends Activity {
         card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(label(on ? "✓ On" : "Turn on", 15, R.color.accent, true));
         card.setOnClickListener(v -> startActivity(new Intent(action)));
+        bouncy(card);
     }
 
     private void toggle(String title, String key, boolean first) {
