@@ -8,15 +8,27 @@ adb shell cmd notification allow_listener $P/$P.NotifService
 adb shell settings put secure enabled_accessibility_services $P/$P.IslandService
 adb shell settings put secure accessibility_enabled 1
 sleep 5
+adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole
+sleep 4
 adb shell am force-stop com.android.settings
 adb shell am start -W -n $P/.MainActivity; shot 02-setup-on
-for d in music player timer split message charging; do
+for d in music player timer split message tools; do
   adb shell am start -n $P/.MainActivity --es demo $d; shot demo-$d
 done
 adb shell am start -n $P/.MainActivity --es demo charging
 sleep 1.5; adb exec-out screencap -p > shots/event-charging.png
 adb shell input keyevent KEYCODE_HOME
-sleep 12
+sleep 13
+shot idle-home
+# hold the camera hole, then start the stopwatch
+read CX CY < <(adb shell dumpsys display | grep -o 'boundingRect={Bounds=\[[^]]*' | head -1 | grep -oE 'Rect\([0-9]+, [0-9]+ - [0-9]+, [0-9]+\)' | sed -n 2p | tr -dc '0-9 ' | awk '{print int(($1+$3)/2), int($4-($3-$1)/2)}')
+CX=${CX:-540}; CY=${CY:-66}
+adb shell input swipe $CX $CY $CX $CY 900; shot hold-tools
+W=$(adb shell wm size | grep -oE '[0-9]+x' | head -1 | tr -d x)
+adb shell input tap $((W*37/100)) 130; shot stopwatch
+adb shell am force-stop $P; sleep 3
+adb shell settings put secure enabled_accessibility_services $P/$P.IslandService
+sleep 5
 adb shell "cmd notification post -S bigtext -t 'Real message' tag 'Posted by the system shell'"
 sleep 1; adb exec-out screencap -p > shots/real-notification.png
 adb shell cmd uimode night yes

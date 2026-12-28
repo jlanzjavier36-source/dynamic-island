@@ -70,10 +70,10 @@ public class MainActivity extends Activity {
 
         section("Try it");
         String[][] demos = {{"Music", "music"}, {"Player", "player"}, {"Timer", "timer"},
-                {"Two at once", "split"}, {"Message", "message"}, {"Charging", "charging"}};
+                {"Two at once", "split"}, {"Message", "message"}, {"Charging", "charging"}, {"Quick tools", "tools"}};
         for (int r = 0; r < demos.length; r += 2) {
             LinearLayout row = new LinearLayout(this);
-            for (int k = r; k < r + 2; k++) {
+            for (int k = r; k < Math.min(r + 2, demos.length); k++) {
                 String[] d = demos[k];
                 TextView b = label(d[0], 16, R.color.on_accent, true);
                 b.setGravity(Gravity.CENTER);
@@ -92,11 +92,15 @@ public class MainActivity extends Activity {
         }
 
         section("Features");
-        toggle("Message pop-ups", "alerts", true);
+        toggle("Hide in camera when idle", "hide", true);
+        toggle("Message pop-ups", "alerts", false);
         toggle("System events", "events", false);
+        card(8, 28).addView(label("Hold your camera hole for quick tools. Swipe music left or right "
+                + "to change song, or up to hide it.", 14, R.color.sub, false));
 
         section("Fit to your camera");
-        slider("Vertical position", "y", 0, 80, 8, true);
+        slider("Move up or down", "dy", -30, 60, 0, true);
+        slider("Move left or right", "dx", -60, 60, 0, false);
         slider("Width", "w", 90, 200, 120, false);
         slider("Height", "h", 28, 50, 34, false);
 
@@ -163,13 +167,16 @@ public class MainActivity extends Activity {
     }
 
     private void toggle(String title, String key, boolean first) {
-        LinearLayout card = card(first ? 28 : 8, first ? 8 : 28);
+        LinearLayout card = card(first ? 28 : 8, 8);
         Switch s = new Switch(this);
         s.setText(title);
         s.setTextSize(18);
         s.setTextColor(getColor(R.color.text));
         s.setChecked(prefs.getInt(key, 1) == 1);
-        s.setOnCheckedChangeListener((b, on) -> prefs.edit().putInt(key, on ? 1 : 0).apply());
+        s.setOnCheckedChangeListener((b, on) -> {
+            prefs.edit().putInt(key, on ? 1 : 0).apply();
+            if (IslandService.instance != null) IslandService.instance.reposition();
+        });
         card.addView(s, new LinearLayout.LayoutParams(-1, -2));
     }
 

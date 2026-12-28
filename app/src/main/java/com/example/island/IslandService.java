@@ -16,10 +16,12 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
@@ -32,8 +34,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -58,7 +62,7 @@ import java.util.Locale;
 public class IslandService extends AccessibilityService {
     static IslandService instance;
 
-    private static final int COMPACT = 0, EXPANDED = 1, ALERT = 2, EVENT = 3;
+    private static final int COMPACT = 0, EXPANDED = 1, ALERT = 2, EVENT = 3, TOOLS = 4;
     private static final int GREEN = 0xFF32D74B, ORANGE = 0xFFFF9F0A, RED = 0xFFFF453A,
             BLUE = 0xFF64D2FF, PURPLE = 0xFFBF9CFF, GREY = 0xFFAAAAAA;
 
@@ -76,7 +80,7 @@ public class IslandService extends AccessibilityService {
     private Live alert;
     private String eventLeft, eventRight;
     private int eventColor;
-    private long startedAt;
+    private long startedAt, stopwatch, pausedAt;
 
     private final Runnable collapse = () -> { alert = null; focus = null; mode = COMPACT; render(); };
     private final Runnable clearDemo = () -> { demos.clear(); collapse.run(); };
@@ -104,9 +108,11 @@ public class IslandService extends AccessibilityService {
                     event("🌙 Do Not Disturb", dnd ? "On" : "Off", PURPLE);
                     break;
                 case Intent.ACTION_USER_PRESENT:
+                    dismissed.clear();
                     event("🔓", "Unlocked", Color.WHITE);
                     break;
                 default:   // screen off: drop any message content
+                    dismissed.clear();
                     handler.removeCallbacks(collapse);
                     collapse.run();
             }
@@ -172,7 +178,6 @@ public class IslandService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        p.y = dp(pref("y", 8));
         if (Build.VERSION.SDK_INT >= 30)
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         else if (Build.VERSION.SDK_INT >= 28)
@@ -210,7 +215,6 @@ public class IslandService extends AccessibilityService {
 
     void reposition() {
         if (island == null) return;
-        lp.y = sideLp.y = dp(pref("y", 8));
         shown = "";
         render();
     }
@@ -246,6 +250,7 @@ public class IslandService extends AccessibilityService {
         handler.removeCallbacks(collapse);
         demos.clear();
         dismissed.clear();
+        alert = null;
         mode = COMPACT;
         focus = null;
         shown = "";
@@ -276,6 +281,7 @@ public class IslandService extends AccessibilityService {
             alert.icon = getDrawable(R.mipmap.ic_launcher);
             mode = ALERT;
         }
+        if (what.equals("tools")) mode = TOOLS;
         if (what.equals("charging")) event("⚡ Charging", "80%", GREEN);
         render();
         handler.postDelayed(clearDemo, 12000);
@@ -305,6 +311,12 @@ public class IslandService extends AccessibilityService {
         PlaybackState s = m.getPlaybackState();
         if (s == null || s.getState() == PlaybackState.STATE_STOPPED
                 || s.getState() == PlaybackState.STATE_NONE) return null;
+        // Music paused for a minute slips back into the camera.
+        if (s.getState() == PlaybackState.STATE_PLAYING) pausedAt = 0;
+        else if (pausedAt == 0) {
+            pausedAt = SystemClock.elapsedRealtime();
+            handler.postDelayed(this::update, 61000);
+        } else if (SystemClock.elapsedRealtime() - pausedAt > 60000) return null;
         Live l = new Live();
         l.key = "media:" + m.getPackageName();
         l.media = true;
@@ -332,19 +344,32 @@ public class IslandService extends AccessibilityService {
         List<Live> out = new ArrayList<>();
         if (!demos.isEmpty()) out.addAll(demos);
         else {
+            if (locked()) return out;
+            if (stopwatch > 0) out.add(stopwatchItem());
             NotifService n = NotifService.instance;
-            if (n == null || locked()) return out;
-            for (StatusBarNotification s : n.live.values()) {
+            if (n != null) for (StatusBarNotification s : n.live.values()) {
                 Live l = from(s);
                 if (l.call) out.add(0, l); else out.add(l);
             }
-            if (n.media != null) {
+            if (n != null && n.media != null) {
                 Live l = from(n.media);
                 if (l != null) out.add(l);
             }
         }
         out.removeIf(l -> dismissed.contains(l.key));
         return out;
+    }
+
+    private Live stopwatchItem() {
+        Live l = new Live();
+        l.key = "stopwatch";
+        l.title = "Stopwatch";
+        l.text = "Running";
+        l.chrono = true;
+        l.when = stopwatch;
+        l.icon = getDrawable(R.mipmap.ic_launcher);
+        l.stop = () -> { stopwatch = 0; collapse.run(); };
+        return l;
     }
 
     private Live find(List<Live> list, String key) {
@@ -363,7 +388,8 @@ public class IslandService extends AccessibilityService {
         private final Runnable hold = () -> {
             held = true;
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            expand(isBubble());
+            if (!isBubble() && mode == COMPACT && target(false) == null) tools();
+            else expand(isBubble());
         };
 
         Island(boolean bubble) {
@@ -405,7 +431,8 @@ public class IslandService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     handler.removeCallbacks(hold);
                     float dx = e.getRawX() - x, dy = e.getRawY() - y;
-                    if (dy < -slop() || Math.abs(dx) > slop() * 3) swipeAway();
+                    if (!bubble && Math.abs(dx) > slop() * 3 && Math.abs(dx) > Math.abs(dy)) swipeSide(dx < 0);
+                    else if (dy < -slop() || Math.abs(dx) > slop() * 3) swipeAway();
                     else if (dy > slop() * 2) expand(bubble);
                     else if (!held && Math.hypot(dx, dy) <= slop()) open(bubble);
                     return true;
@@ -430,6 +457,22 @@ public class IslandService extends AccessibilityService {
         mode = EXPANDED;
         render();
         later(7000);
+    }
+
+    private void tools() {
+        if (locked()) return;
+        mode = TOOLS;
+        render();
+        later(7000);
+    }
+
+    /** Sideways swipe changes song on music, otherwise dismisses. */
+    private void swipeSide(boolean left) {
+        Live l = target(false);
+        if (l != null && l.controller != null && (mode == COMPACT || mode == EXPANDED)) {
+            if (left) l.controller.getTransportControls().skipToNext();
+            else l.controller.getTransportControls().skipToPrevious();
+        } else swipeAway();
     }
 
     private void swipeAway() {
@@ -477,7 +520,8 @@ public class IslandService extends AccessibilityService {
         if (mode == EXPANDED && a == null) mode = COMPACT;
 
         int pillW = dp(pref("w", 120)), pillH = dp(pref("h", 34));
-        int full = getResources().getDisplayMetrics().widthPixels - dp(20);
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        int full = screen - dp(20);
         int w = pillW, h = pillH;
         View content = null;
         String key = "";
@@ -486,6 +530,10 @@ public class IslandService extends AccessibilityService {
             content = card(alert);
             w = full;
             h = dp(alert.actions != null ? 132 : 84);
+        } else if (mode == TOOLS) {
+            content = toolPanel();
+            w = full;
+            h = dp(166);
         } else if (mode == EVENT) {
             content = row(text(eventLeft, Color.WHITE, 13), text(eventRight, eventColor, 13), dp(96));
             w = Math.min(full, pillW + dp(170));
@@ -493,7 +541,7 @@ public class IslandService extends AccessibilityService {
             key = a.key;
             content = a.media ? player(a) : card(a);
             w = full;
-            h = dp(a.media ? 190 : (a.actions != null ? 132 : 84) + (a.progress >= 0 ? 14 : 0));
+            h = dp(a.media ? 190 : (a.actions != null || a.stop != null ? 132 : 84) + (a.progress >= 0 ? 14 : 0));
         } else if (a != null) {
             key = a.key;
             View right;
@@ -504,6 +552,16 @@ public class IslandService extends AccessibilityService {
             content = row(picture(a.icon), right, -2);
             w = pillW + dp(96);
         }
+
+        // Sit on the camera hole; shrink into it when there is nothing to show.
+        Rect cam = camera();
+        boolean idle = mode == COMPACT && a == null && pref("hide", 1) == 1;
+        if (idle) w = h = cam != null ? Math.max(cam.width(), dp(20)) : dp(28);
+        int centreY = cam != null ? cam.bottom - cam.width() / 2 : dp(8) + pillH / 2;
+        int wantX = (cam != null ? cam.centerX() - screen / 2 : 0) + dp(pref("dx", 0));
+        int room = Math.max(0, (screen - w) / 2 - dp(4));
+        int x = idle ? wantX : Math.max(-room, Math.min(room, wantX));
+        int y = Math.max(0, centreY - (idle ? h : pillH) / 2 + dp(pref("dy", 0)));
 
         boolean split = mode == COMPACT && list.size() > 1 && !landscape;
         boolean wasSplit = side.getVisibility() == View.VISIBLE;
@@ -519,12 +577,14 @@ public class IslandService extends AccessibilityService {
             Live b = list.get(0) == a ? list.get(1) : list.get(0);
             side.addView(picture(b.icon), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
             sideLp.width = sideLp.height = pillH;
-            sideLp.x = w / 2 + dp(6) + pillH / 2;
+            int gap = w / 2 + dp(6) + pillH / 2;
+            sideLp.x = x + gap + pillH / 2 <= screen / 2 ? x + gap : x - gap;
+            sideLp.y = y;
             side.bg.setCornerRadius(pillH / 2f);
             wm.updateViewLayout(side, sideLp);
         }
 
-        String now = mode + key + w + "x" + h;
+        String now = mode + key + w + "x" + h + "@" + x + "," + y + idle;
         boolean changed = !now.equals(shown);
         shown = now;
         island.removeAllViews();
@@ -540,13 +600,14 @@ public class IslandService extends AccessibilityService {
                         .setInterpolator(new OvershootInterpolator(1.2f)).start();
             }
         }
-        if (changed) morph(w, h);
+        if (changed) morph(w, h, x, y, idle);
     }
 
     /** Springy size change between states. */
-    private void morph(int w, int h) {
+    private void morph(int w, int h, int x, int y, boolean idle) {
         if (anim != null) anim.cancel();
-        final int w0 = lp.width, h0 = lp.height;
+        final int w0 = lp.width, h0 = lp.height, x0 = lp.x, y0 = lp.y;
+        if (!idle) island.bg.setAlpha(255);
         anim = ValueAnimator.ofFloat(0, 1);
         anim.setDuration(480);
         anim.setInterpolator(new OvershootInterpolator(1.4f));
@@ -555,6 +616,10 @@ public class IslandService extends AccessibilityService {
             float t = (float) v.getAnimatedValue();
             lp.width = (int) (w0 + (w - w0) * t);
             lp.height = (int) (h0 + (h - h0) * t);
+            lp.x = (int) (x0 + (x - x0) * t);
+            lp.y = (int) (y0 + (y - y0) * t);
+            // Once inside the camera, go fully invisible (still long-pressable).
+            if (idle && v.getAnimatedFraction() >= 1) island.bg.setAlpha(0);
             island.bg.setCornerRadius(Math.min(lp.height / 2f, dp(40)));
             wm.updateViewLayout(island, lp);
         });
@@ -610,6 +675,18 @@ public class IslandService extends AccessibilityService {
             p.setProgressTintList(ColorStateList.valueOf(BLUE));
             col.addView(p, new LinearLayout.LayoutParams(-1, dp(14)));
         }
+        if (l.stop != null) {
+            TextView b = text("Stop", RED, 15);
+            b.setGravity(Gravity.CENTER);
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(0xFF2C2C2E);
+            d.setCornerRadius(dp(18));
+            b.setBackground(d);
+            b.setOnClickListener(v -> l.stop.run());
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(36));
+            p.topMargin = dp(12);
+            col.addView(b, p);
+        }
         if (l.actions != null) {
             LinearLayout buttons = new LinearLayout(this);
             buttons.setPadding(0, dp(12), 0, 0);
@@ -632,6 +709,71 @@ public class IslandService extends AccessibilityService {
             col.addView(buttons);
         }
         return col;
+    }
+
+    private View toolPanel() {
+        LinearLayout col = column();
+        LinearLayout one = new LinearLayout(this), two = new LinearLayout(this);
+        boolean lit = torches.containsValue(true);
+        tool(one, "🔦", lit ? "Torch off" : "Torch", () -> {
+            try {
+                CameraManager c = (CameraManager) getSystemService(CAMERA_SERVICE);
+                for (String id : c.getCameraIdList())
+                    if (Boolean.TRUE.equals(c.getCameraCharacteristics(id)
+                            .get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
+                        c.setTorchMode(id, !lit);
+                        break;
+                    }
+            } catch (Exception ignored) {}
+        });
+        tool(one, "⏱", "Stopwatch", () -> {
+            if (stopwatch == 0) stopwatch = System.currentTimeMillis();
+            dismissed.remove("stopwatch");
+        });
+        tool(one, "📷", "Camera", () -> {
+            try {
+                startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {}
+        });
+        if (Build.VERSION.SDK_INT >= 28) {
+            tool(one, "✂", "Screenshot", () -> handler.postDelayed(
+                    () -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT), 700));
+            tool(two, "🔒", "Lock", () -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN));
+        }
+        tool(two, "🔔", "Alerts", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
+        tool(two, "⚙", "Settings", () -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS));
+        tool(two, "⏻", "Power", () -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG));
+        col.addView(one);
+        col.addView(two);
+        return col;
+    }
+
+    private void tool(LinearLayout row, String symbol, String name, Runnable action) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        TextView s = text(symbol, Color.WHITE, 22), n = text(name, GREY, 11);
+        s.setGravity(Gravity.CENTER);
+        n.setGravity(Gravity.CENTER);
+        b.addView(s);
+        b.addView(n);
+        b.setOnClickListener(v -> {
+            handler.removeCallbacks(collapse);
+            collapse.run();
+            action.run();
+        });
+        row.addView(b, new LinearLayout.LayoutParams(0, dp(64), 1));
+    }
+
+    /** The front camera cutout at the top of the screen, if the phone reports one. */
+    private Rect camera() {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        DisplayCutout c = wm.getDefaultDisplay().getCutout();
+        if (c == null) return null;
+        Rect r = c.getBoundingRectTop();
+        // A wide notch is not a punch hole; keep the default position for those.
+        return r.isEmpty() || r.width() > dp(80) ? null : r;
     }
 
     private View player(Live l) {

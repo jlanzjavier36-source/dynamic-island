@@ -16,6 +16,7 @@ class Live {
     long when;
     int progress = -1;            // 0..1000, or -1 for none
     boolean media, playing;
+    Runnable stop;                // shows a Stop button
     long duration, position, positionAt;
     float speed = 1;
     MediaController controller;   // null for demos
