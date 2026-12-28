@@ -14,7 +14,7 @@ import java.util.List;
 public class NotifService extends NotificationListenerService {
     static NotifService instance;
     MediaController media;
-    StatusBarNotification live;   // ongoing call, timer or stopwatch
+    final java.util.LinkedHashMap<String, StatusBarNotification> live = new java.util.LinkedHashMap<>();
 
     private MediaSessionManager sessions;
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::pick;
@@ -38,7 +38,7 @@ public class NotifService extends NotificationListenerService {
         if (sessions != null) sessions.removeOnActiveSessionsChangedListener(sessionsChanged);
         if (media != null) media.unregisterCallback(callback);
         media = null;
-        live = null;
+        live.clear();
         instance = null;
         push();
     }
@@ -46,9 +46,9 @@ public class NotifService extends NotificationListenerService {
     void refresh() {
         if (sessions == null) return;
         pick(sessions.getActiveSessions(new ComponentName(this, NotifService.class)));
-        live = null;
+        live.clear();
         StatusBarNotification[] all = getActiveNotifications();
-        if (all != null) for (StatusBarNotification n : all) if (isLive(n)) live = n;
+        if (all != null) for (StatusBarNotification n : all) if (isLive(n)) live.put(n.getKey(), n);
         push();
     }
 
@@ -70,23 +70,29 @@ public class NotifService extends NotificationListenerService {
         if (IslandService.instance != null) IslandService.instance.update();
     }
 
-    private static boolean isLive(StatusBarNotification n) {
+    private boolean isLive(StatusBarNotification n) {
         Notification x = n.getNotification();
-        return n.isOngoing() && (Notification.CATEGORY_CALL.equals(x.category)
-                || x.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER));
+        if (!n.isOngoing() || n.getPackageName().equals(getPackageName())
+                || x.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false;
+        return Notification.CATEGORY_CALL.equals(x.category)
+                || Notification.CATEGORY_NAVIGATION.equals(x.category)
+                || Notification.CATEGORY_PROGRESS.equals(x.category)
+                || x.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+                || x.extras.getInt(Notification.EXTRA_PROGRESS_MAX) > 0
+                || x.extras.getBoolean("android.requestPromotedOngoing");
     }
 
     @Override
     public void onNotificationPosted(StatusBarNotification n) {
         Notification x = n.getNotification();
         if (isLive(n)) {
-            boolean isNew = live == null || !live.getKey().equals(n.getKey());
-            live = n;
+            boolean isNew = live.put(n.getKey(), n) == null;
             push();
             if (isNew && Notification.CATEGORY_CALL.equals(x.category) && IslandService.instance != null)
                 IslandService.instance.alert(n);
             return;
         }
+        if (live.remove(n.getKey()) != null) push();
         if (n.getPackageName().equals(getPackageName()) || n.isOngoing()
                 || (x.flags & Notification.FLAG_GROUP_SUMMARY) != 0
                 || Notification.CATEGORY_TRANSPORT.equals(x.category)
@@ -100,9 +106,6 @@ public class NotifService extends NotificationListenerService {
 
     @Override
     public void onNotificationRemoved(StatusBarNotification n) {
-        if (live != null && live.getKey().equals(n.getKey())) {
-            live = null;
-            push();
-        }
+        if (live.remove(n.getKey()) != null) push();
     }
 }
