@@ -801,7 +801,7 @@ public class IslandService extends AccessibilityService {
         }
         tool(two, "🔔", "Alerts", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
         tool(two, "⚙", "Settings", () -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS));
-        tool(two, "⏻", "Power", () -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG));
+        tool(two, "🔴", "Power", () -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG));
         col.addView(one);
         col.addView(two);
         return col;
@@ -820,6 +820,7 @@ public class IslandService extends AccessibilityService {
             handler.removeCallbacks(collapse);
             collapse.run();
             action.run();
+            update();
         });
         row.addView(b, new LinearLayout.LayoutParams(0, dp(64), 1));
     }
