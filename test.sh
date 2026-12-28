@@ -26,6 +26,10 @@ CX=${CX:-540}; CY=${CY:-66}
 adb shell input swipe $CX $CY $CX $CY 900; shot hold-tools
 W=$(adb shell wm size | grep -oE '[0-9]+x' | head -1 | tr -d x)
 adb shell input tap $((W*37/100)) 130; shot stopwatch
+# swipe between stopwatch and flashlight, then tap to open
+adb shell am start -n $P/.MainActivity --es demo split; sleep 2
+adb shell input swipe $((W*62/100)) 70 $((W*35/100)) 70 200; shot swiped
+adb shell input tap $CX 70; shot tapped-open
 adb shell am force-stop $P; sleep 3
 adb shell settings put secure enabled_accessibility_services $P/$P.IslandService
 sleep 5

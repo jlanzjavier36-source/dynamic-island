@@ -16,7 +16,8 @@ class Live {
     long when;
     int progress = -1;            // 0..1000, or -1 for none
     boolean media, playing;
-    Runnable stop;                // shows a Stop button
+    Runnable stop;                // shows a button below the card
+    String stopLabel = "Stop";
     long duration, position, positionAt;
     float speed = 1;
     MediaController controller;   // null for demos

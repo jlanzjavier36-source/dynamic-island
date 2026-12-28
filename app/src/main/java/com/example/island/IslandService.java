@@ -74,15 +74,15 @@ public class IslandService extends AccessibilityService {
     private WindowManager.LayoutParams lp, sideLp;
     private Island island, side;
     private ValueAnimator anim;
-    private int mode = COMPACT;
+    private int mode = COMPACT, slide;
     private String focus;          // key of the activity shown expanded
     private String shown = "";     // what is on screen, to avoid needless animation
-    private Live alert;
+    private Live alert, recent;    // recent: last message, still swipeable for a minute
     private String eventLeft, eventRight;
     private int eventColor;
     private long startedAt, stopwatch, pausedAt;
 
-    private final Runnable collapse = () -> { alert = null; focus = null; mode = COMPACT; render(); };
+    private final Runnable collapse = () -> { alert = null; mode = COMPACT; render(); };
     private final Runnable clearDemo = () -> { demos.clear(); collapse.run(); };
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -122,6 +122,7 @@ public class IslandService extends AccessibilityService {
     private final CameraManager.TorchCallback torch = new CameraManager.TorchCallback() {
         @Override public void onTorchModeChanged(String id, boolean on) {
             Boolean before = torches.put(id, on);
+            if (!on) dismissed.remove("torch");
             if (before != null && before != on) event("🔦 Flashlight", on ? "On" : "Off", ORANGE);
         }
     };
@@ -225,11 +226,19 @@ public class IslandService extends AccessibilityService {
 
     void alert(StatusBarNotification n) {
         if (island == null || locked() || pref("alerts", 1) == 0) return;
-        alert = from(n);
+        alert = recent = from(n);
+        if (alert.call) focus = null;
+        else handler.postDelayed(() -> forget(n.getKey()), 60000);
         mode = ALERT;
         shown = "";
         render();
         later(5000);
+    }
+
+    void forget(String key) {
+        if (recent == null || !recent.key.equals(key)) return;
+        recent = null;
+        update();
     }
 
     void event(String left, String right, int color) {
@@ -355,6 +364,9 @@ public class IslandService extends AccessibilityService {
                 Live l = from(n.media);
                 if (l != null) out.add(l);
             }
+            if (torches.containsValue(true)) out.add(torchItem());
+            if (recent != null && !recent.call && (n == null || !n.live.containsKey(recent.key)))
+                out.add(recent);
         }
         out.removeIf(l -> dismissed.contains(l.key));
         return out;
@@ -370,6 +382,29 @@ public class IslandService extends AccessibilityService {
         l.icon = getDrawable(R.mipmap.ic_launcher);
         l.stop = () -> { stopwatch = 0; collapse.run(); };
         return l;
+    }
+
+    private Live torchItem() {
+        Live l = new Live();
+        l.key = "torch";
+        l.title = "Flashlight";
+        l.text = "On";
+        l.icon = getDrawable(R.drawable.ic_torch);
+        l.stopLabel = "Turn off";
+        l.stop = () -> { setTorch(false); collapse.run(); };
+        return l;
+    }
+
+    private void setTorch(boolean on) {
+        try {
+            CameraManager c = (CameraManager) getSystemService(CAMERA_SERVICE);
+            for (String id : c.getCameraIdList())
+                if (Boolean.TRUE.equals(c.getCameraCharacteristics(id)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
+                    c.setTorchMode(id, on);
+                    break;
+                }
+        } catch (Exception ignored) {}
     }
 
     private Live find(List<Live> list, String key) {
@@ -431,10 +466,10 @@ public class IslandService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     handler.removeCallbacks(hold);
                     float dx = e.getRawX() - x, dy = e.getRawY() - y;
-                    if (!bubble && Math.abs(dx) > slop() * 3 && Math.abs(dx) > Math.abs(dy)) swipeSide(dx < 0);
+                    if (Math.abs(dx) > slop() * 3 && Math.abs(dx) > Math.abs(dy)) swipeSide(dx < 0);
                     else if (dy < -slop() || Math.abs(dx) > slop() * 3) swipeAway();
                     else if (dy > slop() * 2) expand(bubble);
-                    else if (!held && Math.hypot(dx, dy) <= slop()) open(bubble);
+                    else if (!held && Math.hypot(dx, dy) <= slop()) tap(bubble);
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     handler.removeCallbacks(hold);
@@ -446,8 +481,9 @@ public class IslandService extends AccessibilityService {
 
     private Live target(boolean bubble) {
         List<Live> list = items();
-        if (bubble) return list.size() > 1 ? list.get(1) : null;
-        return find(list, focus);
+        Live current = find(list, focus);
+        if (!bubble) return current;
+        return list.size() > 1 ? list.get((list.indexOf(current) + 1) % list.size()) : null;
     }
 
     private void expand(boolean bubble) {
@@ -466,13 +502,35 @@ public class IslandService extends AccessibilityService {
         later(7000);
     }
 
-    /** Sideways swipe changes song on music, otherwise dismisses. */
+    /** First tap opens the island; a tap on the open island opens the app. */
+    private void tap(boolean bubble) {
+        if (mode == EXPANDED || mode == ALERT) open(bubble);
+        else if (mode == EVENT) collapse.run();
+        else if (mode == COMPACT) {
+            if (target(bubble) != null) expand(bubble);
+            else tools();
+        }
+    }
+
+    /** Sideways swipe moves between activities; with only music it changes song. */
     private void swipeSide(boolean left) {
-        Live l = target(false);
-        if (l != null && l.controller != null && (mode == COMPACT || mode == EXPANDED)) {
-            if (left) l.controller.getTransportControls().skipToNext();
-            else l.controller.getTransportControls().skipToPrevious();
-        } else swipeAway();
+        if (mode == TOOLS) { swipeAway(); return; }
+        List<Live> list = items();
+        Live current = find(list, focus);
+        if (mode == ALERT || mode == EVENT) {
+            handler.removeCallbacks(collapse);
+            collapse.run();
+        } else if (list.size() > 1) {
+            int next = (list.indexOf(current) + (left ? 1 : list.size() - 1)) % list.size();
+            focus = list.get(next).key;
+            slide = left ? 1 : -1;
+            shown = "";
+            render();
+            if (mode == EXPANDED) later(7000);
+        } else if (current != null && current.controller != null) {
+            if (left) current.controller.getTransportControls().skipToNext();
+            else current.controller.getTransportControls().skipToPrevious();
+        }
     }
 
     private void swipeAway() {
@@ -487,6 +545,7 @@ public class IslandService extends AccessibilityService {
     private void open(boolean bubble) {
         Live l = mode == ALERT ? alert : target(bubble);
         if (l == null) return;
+        if (recent != null && recent.key.equals(l.key)) recent = null;
         if (l.open != null) send(l.open);
         else if (l.controller != null) {
             Intent i = getPackageManager().getLaunchIntentForPackage(l.controller.getPackageName());
@@ -548,7 +607,12 @@ public class IslandService extends AccessibilityService {
             if (a.media) right = new Bars(this, a.playing);
             else if (a.chrono) right = chrono(a, 13);
             else if (a.progress >= 0) right = text(a.progress / 10 + "%", BLUE, 13);
-            else right = text("●", GREEN, 13);
+            else if (a.stop != null) right = text("On", ORANGE, 13);
+            else {
+                TextView from = text(a.title, GREEN, 13);
+                from.setMaxWidth(dp(64));
+                right = from;
+            }
             content = row(picture(a.icon), right, -2);
             w = pillW + dp(96);
         }
@@ -574,7 +638,7 @@ public class IslandService extends AccessibilityService {
         side.removeAllViews();
         side.setVisibility(split ? View.VISIBLE : View.GONE);
         if (split) {
-            Live b = list.get(0) == a ? list.get(1) : list.get(0);
+            Live b = list.get((list.indexOf(a) + 1) % list.size());
             side.addView(picture(b.icon), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
             sideLp.width = sideLp.height = pillH;
             int gap = w / 2 + dp(6) + pillH / 2;
@@ -594,8 +658,10 @@ public class IslandService extends AccessibilityService {
                 content.setAlpha(0);
                 content.setScaleX(0.85f);
                 content.setScaleY(0.85f);
-                content.setTranslationY(-dp(6));
-                content.animate().alpha(1).scaleX(1).scaleY(1).translationY(0)
+                content.setTranslationY(slide == 0 ? -dp(6) : 0);
+                content.setTranslationX(slide * dp(60));
+                slide = 0;
+                content.animate().alpha(1).scaleX(1).scaleY(1).translationX(0).translationY(0)
                         .setStartDelay(110).setDuration(300)
                         .setInterpolator(new OvershootInterpolator(1.2f)).start();
             }
@@ -676,7 +742,7 @@ public class IslandService extends AccessibilityService {
             col.addView(p, new LinearLayout.LayoutParams(-1, dp(14)));
         }
         if (l.stop != null) {
-            TextView b = text("Stop", RED, 15);
+            TextView b = text(l.stopLabel, RED, 15);
             b.setGravity(Gravity.CENTER);
             GradientDrawable d = new GradientDrawable();
             d.setColor(0xFF2C2C2E);
@@ -716,15 +782,7 @@ public class IslandService extends AccessibilityService {
         LinearLayout one = new LinearLayout(this), two = new LinearLayout(this);
         boolean lit = torches.containsValue(true);
         tool(one, "🔦", lit ? "Torch off" : "Torch", () -> {
-            try {
-                CameraManager c = (CameraManager) getSystemService(CAMERA_SERVICE);
-                for (String id : c.getCameraIdList())
-                    if (Boolean.TRUE.equals(c.getCameraCharacteristics(id)
-                            .get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
-                        c.setTorchMode(id, !lit);
-                        break;
-                    }
-            } catch (Exception ignored) {}
+            setTorch(!lit);
         });
         tool(one, "⏱", "Stopwatch", () -> {
             if (stopwatch == 0) stopwatch = System.currentTimeMillis();

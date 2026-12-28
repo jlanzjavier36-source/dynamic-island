@@ -107,5 +107,6 @@ public class NotifService extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(StatusBarNotification n) {
         if (live.remove(n.getKey()) != null) push();
+        if (IslandService.instance != null) IslandService.instance.forget(n.getKey());
     }
 }

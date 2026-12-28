@@ -95,8 +95,8 @@ public class MainActivity extends Activity {
         toggle("Hide in camera when idle", "hide", true);
         toggle("Message pop-ups", "alerts", false);
         toggle("System events", "events", false);
-        card(8, 28).addView(label("Hold your camera hole for quick tools. Swipe music left or right "
-                + "to change song, or up to hide it.", 14, R.color.sub, false));
+        card(8, 28).addView(label("Tap the island to open it, tap again for the app. Swipe left or right to "
+                + "switch activities, up to hide. Hold the empty camera hole for quick tools.", 14, R.color.sub, false));
 
         section("Fit to your camera");
         slider("Move up or down", "dy", -30, 60, 0, true);
