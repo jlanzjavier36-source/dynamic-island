@@ -60,7 +60,7 @@ class Hero extends View {
     }
 
     @Override
-    protected void onVisibilityAggregated(boolean visible) {
+    public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
         if (visible) invalidate();
     }
