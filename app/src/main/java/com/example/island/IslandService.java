@@ -255,6 +255,7 @@ public class IslandService extends AccessibilityService {
         if (island == null || locked() || pref("alerts", 1) == 0 || mode == REPLY) return;
         // Messaging apps repost the chat right after you reply; don't pop that up.
         if (n.getKey().equals(repliedKey) && SystemClock.elapsedRealtime() - repliedAt < 4000) return;
+        if (pref("alertBuzz", 0) == 1) buzz(Haptics.HEAVY);
         alert = recent = from(n);
         if (alert.call) focus = null;
         else handler.postDelayed(() -> forget(n.getKey()), 60000);
@@ -274,6 +275,7 @@ public class IslandService extends AccessibilityService {
         if (island == null || pref("events", 1) == 0 || mode == ALERT || mode == REPLY) return;
         eventLeft = left;
         eventRight = right;
+        if (pref("eventBuzz", 1) == 1) buzz(Haptics.TICK);
         eventIcon = icon;
         eventBad = icon == R.drawable.ms_battery_alert;
         mode = EVENT;
@@ -465,7 +467,7 @@ public class IslandService extends AccessibilityService {
         private boolean held;
         private final Runnable hold = () -> {
             held = true;
-            buzz(this);
+            buzz(Haptics.HEAVY);
             if (!isBubble() && mode == COMPACT && target(false) == null) tools();
             else expand(isBubble());
         };
@@ -511,6 +513,7 @@ public class IslandService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     handler.removeCallbacks(hold);
                     float dx = e.getRawX() - x, dy = e.getRawY() - y;
+                    if (!held) buzz(Math.hypot(dx, dy) <= slop() ? Haptics.CLICK : Haptics.TICK);
                     if (Math.abs(dx) > slop() * 3 && Math.abs(dx) > Math.abs(dy)) swipeSide(dx < 0);
                     else if (dy < -slop() || Math.abs(dx) > slop() * 3) swipeAway();
                     else if (dy > slop() * 2) expand(bubble);
@@ -812,7 +815,7 @@ public class IslandService extends AccessibilityService {
             TextView b = text(l.stopLabel, color(R.color.island_error), 15);
             b.setGravity(Gravity.CENTER);
             b.setBackground(chip(18));
-            b.setOnClickListener(v -> l.stop.run());
+            b.setOnClickListener(v -> { buzz(Haptics.CLICK); l.stop.run(); });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(36));
             p.topMargin = dp(12);
             col.addView(b, p);
@@ -826,6 +829,7 @@ public class IslandService extends AccessibilityService {
                 b.setGravity(Gravity.CENTER);
                 b.setBackground(chip(18));
                 b.setOnClickListener(v -> {
+                    buzz(Haptics.CLICK);
                     if (textInput(action) != null) startReply(l, action);
                     else {
                         if (action.actionIntent != null) send(action.actionIntent);
@@ -876,7 +880,7 @@ public class IslandService extends AccessibilityService {
         LinearLayout col = column();
         TextView close = text("✕", sub(), 18);
         close.setPadding(dp(12), 0, dp(4), 0);
-        close.setOnClickListener(v -> collapse.run());
+        close.setOnClickListener(v -> { buzz(Haptics.TICK); collapse.run(); });
         col.addView(header(replyTo, 36, close));
 
         RemoteInput input = textInput(replyAction);
@@ -925,6 +929,7 @@ public class IslandService extends AccessibilityService {
 
     private void sendReply(String message) {
         if (message.trim().isEmpty() || replyTo == null) return;
+        buzz(Haptics.HEAVY);
         Intent fill = new Intent();
         Bundle results = new Bundle();
         for (RemoteInput r : replyAction.getRemoteInputs()) results.putCharSequence(r.getResultKey(), message);
@@ -985,6 +990,7 @@ public class IslandService extends AccessibilityService {
         b.addView(s, new LinearLayout.LayoutParams(dp(60), dp(44)));
         b.addView(n);
         b.setOnClickListener(v -> {
+            buzz(Haptics.CLICK);
             handler.removeCallbacks(collapse);
             collapse.run();
             action.run();
@@ -1022,6 +1028,7 @@ public class IslandService extends AccessibilityService {
             public void onProgressChanged(SeekBar s, int v, boolean user) {}
             public void onStartTrackingTouch(SeekBar s) { handler.removeCallbacks(collapse); }
             public void onStopTrackingTouch(SeekBar s) {
+                buzz(Haptics.TICK);
                 if (l.controller != null && l.duration > 0)
                     l.controller.getTransportControls().seekTo(l.duration * s.getProgress() / 1000);
                 later(pref("openSec", 7) * 1000L);
@@ -1064,6 +1071,7 @@ public class IslandService extends AccessibilityService {
             t.setPadding(0, 0, 0, 0);
         }
         t.setOnClickListener(v -> {
+            buzz(Haptics.CLICK);
             v.setScaleX(0.6f);
             v.setScaleY(0.6f);
             v.animate().scaleX(1).scaleY(1).setDuration(300)
@@ -1169,9 +1177,7 @@ public class IslandService extends AccessibilityService {
 
     private float corner(float height) { return Math.min(height / 2f, dp(pref("radius", 40))); }
 
-    private void buzz(View v) {
-        if (pref("haptic", 1) == 1) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-    }
+    private void buzz(int kind) { Haptics.play(this, kind); }
 
     private void updateEffects(boolean idle) {
         boolean open = mode != COMPACT;

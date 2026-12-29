@@ -131,11 +131,18 @@ public class MainActivity extends Activity {
         slider("Animation time", "speed", 150, 900, 480, " ms");
         slider("Bounce", "bounce", 0, 30, 14, "");
 
+        section("Haptics");
+        choice("Vibration strength", "hapticLevel", Haptics.level(this),
+                new String[]{"Off", "Light", "Medium", "Strong"});
+        if (Haptics.level(this) > 0) {
+            toggle("Vibrate on system events", "eventBuzz", 1, false);
+            toggle("Vibrate when a message pops up", "alertBuzz", 0, false);
+        }
+
         section("Behavior");
         toggle("Hide in camera when idle", "hide", 1, false);
         toggle("Message pop-ups", "alerts", 1, false);
         toggle("System events", "events", 1, false);
-        toggle("Vibrate on long press", "haptic", 1, false);
         slider("Keep island open for", "openSec", 3, 20, 7, " s");
         slider("Keep messages for", "alertSec", 2, 15, 5, " s");
         card().addView(label("Tap the island to open it, tap again for the app. Swipe left or right to "
@@ -294,6 +301,7 @@ public class MainActivity extends Activity {
             int value = i;
             pill(row, names[i], i != selected, () -> {
                 prefs.edit().putInt(key, value).apply();
+                Haptics.play(this, Haptics.CLICK);   // feel the new strength
                 changed(true);
             });
         }
