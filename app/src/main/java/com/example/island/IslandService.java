@@ -1001,7 +1001,7 @@ public class IslandService extends AccessibilityService {
     private int fg() { return color(R.color.island_fg); }
     private int sub() { return color(R.color.island_sub); }
     private int accent() { return color(R.color.island_accent); }
-    private int opacity() { return Math.round(pref("op", 90) * 2.55f); }
+    private int opacity() { return Math.round(pref("op", 95) * 2.55f); }
 
     private int slop() { return ViewConfiguration.get(this).getScaledTouchSlop(); }
 

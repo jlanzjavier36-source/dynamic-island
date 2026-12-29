@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
 
         section("Look");
         toggle("Match phone theme", "theme", true);
-        slider("Island transparency (right is more solid)", "op", 50, 100, 90, false);
+        slider("Island transparency (right is more solid)", "op", 50, 100, 95, false);
 
         section("Fit to your camera");
         slider("Move up or down", "dy", -30, 60, 0, true);
