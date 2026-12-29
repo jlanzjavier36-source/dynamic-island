@@ -72,6 +72,8 @@ public class IslandService extends AccessibilityService {
     private WindowManager wm;
     private WindowManager.LayoutParams lp, sideLp;
     private Island island, side;
+    private Halo halo;
+    private Style style;
     private ValueAnimator anim;
     private int mode = COMPACT, slide;
     private String focus;          // key of the activity shown expanded
@@ -148,6 +150,14 @@ public class IslandService extends AccessibilityService {
         instance = this;
         startedAt = SystemClock.elapsedRealtime();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        style = new Style(this);
+        halo = new Halo(this);
+        WindowManager.LayoutParams behind = params();
+        behind.width = WindowManager.LayoutParams.MATCH_PARENT;
+        behind.height = dp(320);
+        behind.y = 0;
+        behind.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        wm.addView(halo, behind);
         island = new Island(false);
         side = new Island(true);
         lp = params();
@@ -196,6 +206,7 @@ public class IslandService extends AccessibilityService {
             ((AudioManager) getSystemService(AUDIO_SERVICE)).unregisterAudioDeviceCallback(audio);
             wm.removeView(island);
             wm.removeView(side);
+            wm.removeView(halo);
             island = null;
         }
         instance = null;
@@ -232,7 +243,7 @@ public class IslandService extends AccessibilityService {
         mode = ALERT;
         shown = "";
         render();
-        later(5000);
+        later(pref("alertSec", 5) * 1000L);
     }
 
     void forget(String key) {
@@ -427,7 +438,7 @@ public class IslandService extends AccessibilityService {
         private boolean held;
         private final Runnable hold = () -> {
             held = true;
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            buzz(this);
             if (!isBubble() && mode == COMPACT && target(false) == null) tools();
             else expand(isBubble());
         };
@@ -497,14 +508,14 @@ public class IslandService extends AccessibilityService {
         focus = l.key;
         mode = EXPANDED;
         render();
-        later(7000);
+        later(pref("openSec", 7) * 1000L);
     }
 
     private void tools() {
         if (locked()) return;
         mode = TOOLS;
         render();
-        later(7000);
+        later(pref("openSec", 7) * 1000L);
     }
 
     /** First tap opens the island; a tap on the open island opens the app. */
@@ -531,7 +542,7 @@ public class IslandService extends AccessibilityService {
             slide = left ? 1 : -1;
             shown = "";
             render();
-            if (mode == EXPANDED) later(7000);
+            if (mode == EXPANDED) later(pref("openSec", 7) * 1000L);
         } else if (current != null && current.controller != null) {
             if (left) current.controller.getTransportControls().skipToNext();
             else current.controller.getTransportControls().skipToPrevious();
@@ -619,7 +630,7 @@ public class IslandService extends AccessibilityService {
         } else if (a != null) {
             key = a.key;
             View right;
-            if (a.media) right = new Bars(this, a.playing, accent());
+            if (a.media) right = new Bars(this, a.playing, accent(a));
             else if (a.chrono) right = chrono(a, 13);
             else if (a.progress >= 0) right = text(a.progress / 10 + "%", accent(), 13);
             else if (a.stop != null) right = text("On", accent(), 13);
@@ -659,11 +670,15 @@ public class IslandService extends AccessibilityService {
             int gap = w / 2 + dp(6) + pillH / 2;
             sideLp.x = x + gap + pillH / 2 <= screen / 2 ? x + gap : x - gap;
             sideLp.y = y;
-            side.bg.setCornerRadius(pillH / 2f);
+            side.bg.setCornerRadius(corner(pillH));
             wm.updateViewLayout(side, sideLp);
         }
 
         if (!idle) island.bg.setAlpha(opacity());
+        updateEffects(idle);
+        if (split) halo.bubble(screen / 2f + sideLp.x - pillH / 2f, sideLp.y, pillH);
+        else halo.bubble(0, 0, 0);
+        drawHalo();
         String now = mode + key + surface() + " " + opacity() + " " + w + "x" + h + "@" + x + "," + y + idle;
         boolean changed = !now.equals(shown);
         shown = now;
@@ -691,8 +706,8 @@ public class IslandService extends AccessibilityService {
         final int w0 = lp.width, h0 = lp.height, x0 = lp.x, y0 = lp.y;
         if (!idle) island.bg.setAlpha(opacity());
         anim = ValueAnimator.ofFloat(0, 1);
-        anim.setDuration(480);
-        anim.setInterpolator(new OvershootInterpolator(1.4f));
+        anim.setDuration(pref("speed", 480));
+        anim.setInterpolator(new OvershootInterpolator(pref("bounce", 14) / 10f));
         anim.addUpdateListener(v -> {
             if (island == null) return;
             float t = (float) v.getAnimatedValue();
@@ -702,11 +717,13 @@ public class IslandService extends AccessibilityService {
             lp.y = (int) (y0 + (y - y0) * t);
             // Once inside the camera, go fully invisible (still long-pressable).
             if (idle && v.getAnimatedFraction() >= 1) island.bg.setAlpha(0);
-            island.bg.setCornerRadius(Math.min(lp.height / 2f, dp(40)));
+            island.bg.setCornerRadius(corner(lp.height));
             wm.updateViewLayout(island, lp);
+            drawHalo();
         });
-        island.bg.setCornerRadius(Math.min(h0 / 2f, dp(40)));
+        island.bg.setCornerRadius(corner(h0));
         wm.updateViewLayout(island, lp);
+        drawHalo();
         anim.start();
     }
 
@@ -726,7 +743,7 @@ public class IslandService extends AccessibilityService {
         Chronometer c = new Chronometer(this);
         c.setBase(SystemClock.elapsedRealtime() + (l.when - System.currentTimeMillis()));
         c.setCountDown(l.countDown);
-        c.setTextColor(accent());
+        c.setTextColor(accent(l));
         c.setTextSize(size);
         c.start();
         return c;
@@ -850,7 +867,7 @@ public class IslandService extends AccessibilityService {
 
     private View player(Live l) {
         LinearLayout col = column();
-        Bars bars = new Bars(this, l.playing, accent());
+        Bars bars = new Bars(this, l.playing, accent(l));
         bars.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(20)));
         col.addView(header(l, 56, bars));
 
@@ -869,7 +886,7 @@ public class IslandService extends AccessibilityService {
             public void onStopTrackingTouch(SeekBar s) {
                 if (l.controller != null && l.duration > 0)
                     l.controller.getTransportControls().seekTo(l.duration * s.getProgress() / 1000);
-                later(7000);
+                later(pref("openSec", 7) * 1000L);
             }
         });
         time.addView(at);
@@ -914,7 +931,7 @@ public class IslandService extends AccessibilityService {
             v.animate().scaleX(1).scaleY(1).setDuration(300)
                     .setInterpolator(new OvershootInterpolator(3f)).start();
             if (l.controller != null) action.accept(l.controller);
-            later(7000);
+            later(pref("openSec", 7) * 1000L);
         });
         t.setLayoutParams(new LinearLayout.LayoutParams(0, dp(48), 1));
         return t;
@@ -940,7 +957,7 @@ public class IslandService extends AccessibilityService {
     private ImageView picture(Live l) {
         ImageView v = new ImageView(this);
         v.setImageDrawable(l.icon == null ? null : l.icon.mutate());
-        if (l.mono) v.setImageTintList(ColorStateList.valueOf(accent()));
+        if (l.mono) v.setImageTintList(ColorStateList.valueOf(accent(l)));
         v.setScaleType(l.mono ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         GradientDrawable round = new GradientDrawable();
         round.setCornerRadius(dp(8));
@@ -986,22 +1003,50 @@ public class IslandService extends AccessibilityService {
         return d;
     }
 
-    // Colours come from the phone's theme (wallpaper colour and light/dark), unless switched off.
-    private boolean themed() { return pref("theme", 1) == 1; }
+    // All colours come from the settings in Style.
     private int color(int res) {
-        Context c = this;
-        if (!themed()) {   // classic black island: always use the dark palette
-            Configuration night = new Configuration(getResources().getConfiguration());
-            night.uiMode = (night.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_YES;
-            c = createConfigurationContext(night);
-        }
-        return c.getColor(res);
+        if (res == R.color.island_accent) return style.accent();
+        if (res == R.color.island_on_accent) return style.onAccent();
+        if (res == R.color.island_fg) return style.text();
+        if (res == R.color.island_chip) return style.chip();
+        return style.error();
     }
-    private int surface() { return themed() ? color(R.color.island_bg) : Color.BLACK; }
-    private int fg() { return color(R.color.island_fg); }
-    private int sub() { return color(R.color.island_sub); }
-    private int accent() { return color(R.color.island_accent); }
-    private int opacity() { return Math.round(pref("op", 95) * 2.55f); }
+    private int surface() { return style.background(); }
+    private int fg() { return style.text(); }
+    private int sub() { return style.subText(); }
+    private int accent() { return style.accent(); }
+    private int opacity() { return style.opacity(); }
+
+    /** In the classic look each activity gets its iPhone-like colour. */
+    private int accent(Live l) {
+        if (style.mode() != Style.CLASSIC || style.customAccent()) return accent();
+        if (l.call) return 0xFF30D158;
+        if (l.chrono) return 0xFFFF9F0A;
+        if (l.media && l.icon instanceof BitmapDrawable) {   // bars take the album art colour
+            int c = Bitmap.createScaledBitmap(((BitmapDrawable) l.icon).getBitmap(), 1, 1, true).getPixel(0, 0);
+            return Style.blend(c | 0xFF000000, Color.WHITE, 0.35f);
+        }
+        return accent();
+    }
+
+    private float corner(float height) { return Math.min(height / 2f, dp(pref("radius", 40))); }
+
+    private void buzz(View v) {
+        if (pref("haptic", 1) == 1) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+    }
+
+    private void updateEffects(boolean idle) {
+        boolean open = mode != COMPACT;
+        boolean on = !idle && (open || pref("fxPill", 0) == 1) && island.getVisibility() == View.VISIBLE;
+        halo.effects(on && pref("shadowOn", 1) == 1 ? pref("shadow", 50) : 0, style.shadowColor(),
+                on && pref("glowOn", 0) == 1 ? pref("glow", 50) : 0, style.glowColor(),
+                pref("pulse", 0) == 1);
+    }
+
+    private void drawHalo() {
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        halo.shape(screen / 2f + lp.x - lp.width / 2f, lp.y, lp.width, lp.height, corner(lp.height));
+    }
 
     private int slop() { return ViewConfiguration.get(this).getScaledTouchSlop(); }
 

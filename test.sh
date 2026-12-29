@@ -42,4 +42,12 @@ adb shell am start -W -n $P/.MainActivity; shot 03-setup-dark
 adb shell am force-stop $P; sleep 3
 adb shell settings put secure enabled_accessibility_services $P/$P.IslandService; sleep 5
 for d in player tools; do adb shell am start -n $P/.MainActivity --es demo $d; shot dark-$d; done
+adb shell cmd uimode night no
+adb shell am force-stop $P
+# custom style with shadow and glow, written straight into the app's settings
+adb shell "echo '<map><int name=\"style\" value=\"1\" /><int name=\"glowOn\" value=\"1\" /><int name=\"glow\" value=\"80\" /><int name=\"glowColor\" value=\"-65281\" /><int name=\"shadow\" value=\"100\" /><int name=\"op\" value=\"100\" /></map>' | run-as $P sh -c 'mkdir -p shared_prefs; cat > shared_prefs/island.xml'"
+adb shell settings put secure enabled_accessibility_services $P/$P.IslandService; sleep 5
+for d in player split; do adb shell am start -n $P/.MainActivity --es demo $d; shot glow-$d; done
+adb shell am start -W -n $P/.MainActivity; sleep 2
+for i in 1 2 3 4; do adb shell input swipe 500 1900 500 500 250; sleep 1; shot settings-$i; done
 adb logcat -d | grep -E -A15 'FATAL EXCEPTION|ANR in com.example' > shots/crashes.txt || true

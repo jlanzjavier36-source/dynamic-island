@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -25,6 +26,7 @@ public class MainActivity extends Activity {
     private LinearLayout root;
     private SharedPreferences prefs;
     private boolean entered;
+    private ScrollView page;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -91,30 +93,89 @@ public class MainActivity extends Activity {
             add(row, -1, -2, 6);
         }
 
-        section("Features");
-        toggle("Hide in camera when idle", "hide", true);
-        toggle("Message pop-ups", "alerts", false);
-        toggle("System events", "events", false);
-        card(8, 28).addView(label("Tap the island to open it, tap again for the app. Swipe left or right to "
-                + "switch activities, up to hide. Hold the empty camera hole for quick tools.", 14, R.color.sub, false));
+        Style style = new Style(this);
+        section("Presets");
+        LinearLayout presets = new LinearLayout(this);
+        pill(presets, "Apple", false, () -> preset(Style.CLASSIC, 100, 0, 0, 44));
+        pill(presets, "Pixel", false, () -> preset(Style.THEME, 95, 1, 0, 40));
+        pill(presets, "Neon", false, () -> preset(Style.CLASSIC, 100, 1, 1, 44));
+        add(presets, -1, -2, 6);
 
-        section("Look");
-        toggle("Match phone theme", "theme", true);
-        slider("Island transparency (right is more solid)", "op", 50, 100, 95, false);
+        section("Colors");
+        choice("Style", "style", style.mode(), new String[]{"Phone theme", "Black", "Custom"});
+        if (style.mode() == Style.THEME)
+            choice("Appearance", "night", style.get("night", 0), new String[]{"Auto", "Light", "Dark"});
+        if (style.mode() == Style.CUSTOM) colorRow("Island color", "bgColor", 0xFF1B1B3A, false);
+        toggle("Custom accent color", "accentOn", 0, true);
+        if (style.customAccent()) colorRow("Accent color", "accentColor", 0xFF4F8DFD, false);
+        slider("Solidness (transparency)", "op", 40, 100, 95, "%");
+
+        section("Shadow");
+        toggle("Shadow", "shadowOn", 1, false);
+        if (style.get("shadowOn", 1) == 1) {
+            colorRow("Shadow color", "shadowColor", 0xFF000000, false);
+            slider("Shadow strength", "shadow", 10, 100, 50, "%");
+        }
+
+        section("Glow");
+        toggle("Glow", "glowOn", 0, false);
+        if (style.get("glowOn", 0) == 1) {
+            colorRow("Glow color", "glowColor", -1, true);
+            slider("Glow strength", "glow", 10, 100, 50, "%");
+            toggle("Pulsing glow", "pulse", 0, false);
+        }
+        toggle("Shadow and glow on the small pill too", "fxPill", 0, false);
+
+        section("Shape and motion");
+        slider("Corner roundness", "radius", 8, 48, 40, "");
+        slider("Animation time", "speed", 150, 900, 480, " ms");
+        slider("Bounce", "bounce", 0, 30, 14, "");
+
+        section("Behavior");
+        toggle("Hide in camera when idle", "hide", 1, false);
+        toggle("Message pop-ups", "alerts", 1, false);
+        toggle("System events", "events", 1, false);
+        toggle("Vibrate on long press", "haptic", 1, false);
+        slider("Keep island open for", "openSec", 3, 20, 7, " s");
+        slider("Keep messages for", "alertSec", 2, 15, 5, " s");
+        card().addView(label("Tap the island to open it, tap again for the app. Swipe left or right to "
+                + "switch activities, up to hide. Hold the empty camera hole for quick tools.",
+                14, R.color.sub, false));
 
         section("Fit to your camera");
-        slider("Move up or down", "dy", -30, 60, 0, true);
-        slider("Move left or right", "dx", -60, 60, 0, false);
-        slider("Width", "w", 90, 200, 120, false);
-        slider("Height", "h", 28, 50, 34, false);
+        slider("Move up or down", "dy", -30, 60, 0, "");
+        slider("Move left or right", "dx", -60, 60, 0, "");
+        slider("Width", "w", 90, 200, 120, "");
+        slider("Height", "h", 28, 50, 34, "");
 
-        ScrollView scroll = new ScrollView(this);
+        section("About");
+        info("Developer", "Jordy Lanz");
+        String version = "?", code = "?";
+        try {
+            android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+            version = p.versionName;
+            code = String.valueOf(android.os.Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode);
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+        info("Version", version);
+        info("Build", code);
+        info("Android", android.os.Build.VERSION.RELEASE);
+
+        LinearLayout reset = new LinearLayout(this);
+        pill(reset, "Reset all settings", false, () -> {
+            prefs.edit().clear().apply();
+            changed(true);
+        });
+        add(reset, -1, -2, 16);
+
+        int at = page == null ? 0 : page.getScrollY();
+        ScrollView scroll = page = new ScrollView(this);
         scroll.addView(root);
         scroll.setOnApplyWindowInsetsListener((v, in) -> {
             v.setPadding(0, in.getSystemWindowInsetTop(), 0, in.getSystemWindowInsetBottom());
             return in;
         });
         setContentView(scroll);
+        scroll.post(() -> scroll.scrollTo(0, at));
 
         if (!entered) {   // cards glide up one after another, first launch only
             entered = true;
@@ -157,7 +218,7 @@ public class MainActivity extends Activity {
     }
 
     private void permission(String title, String sub, boolean on, String action, boolean first) {
-        LinearLayout card = card(first ? 28 : 8, first ? 8 : 28);
+        LinearLayout card = card();
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout words = new LinearLayout(this);
@@ -170,44 +231,166 @@ public class MainActivity extends Activity {
         bouncy(card);
     }
 
-    private void toggle(String title, String key, boolean first) {
-        LinearLayout card = card(first ? 28 : 8, 8);
-        Switch s = new Switch(this);
-        s.setText(title);
-        s.setTextSize(18);
-        s.setTextColor(getColor(R.color.text));
-        s.setChecked(prefs.getInt(key, 1) == 1);
-        s.setOnCheckedChangeListener((b, on) -> {
-            prefs.edit().putInt(key, on ? 1 : 0).apply();
-            if (IslandService.instance != null) IslandService.instance.reposition();
-        });
-        card.addView(s, new LinearLayout.LayoutParams(-1, -2));
+    /** Save-and-refresh after any setting changes. */
+    private void changed(boolean rebuild) {
+        if (IslandService.instance != null) IslandService.instance.reposition();
+        if (rebuild) build();
     }
 
-    private void slider(String title, String key, int min, int max, int def, boolean first) {
-        LinearLayout card = card(first ? 28 : 8, key.equals("h") ? 28 : 8);
-        card.addView(label(title, 16, R.color.text, false));
+    private void preset(int style, int solid, int shadow, int glow, int radius) {
+        prefs.edit().putInt("style", style).putInt("op", solid).putInt("shadowOn", shadow)
+                .putInt("glowOn", glow).putInt("radius", radius).putInt("night", 0)
+                .putInt("accentOn", 0).putInt("glowColor", glow == 1 ? 0xFFBF5AF2 : -1)
+                .putInt("pulse", glow).apply();
+        changed(true);
+        if (IslandService.instance != null) IslandService.instance.demo("player");
+    }
+
+    private void toggle(String title, String key, int def, boolean rebuild) {
+        Switch s = new Switch(this);
+        s.setText(title);
+        s.setTextSize(17);
+        s.setTextColor(getColor(R.color.text));
+        s.setChecked(prefs.getInt(key, def) == 1);
+        s.setOnCheckedChangeListener((b, on) -> {
+            prefs.edit().putInt(key, on ? 1 : 0).apply();
+            changed(true);
+        });
+        card().addView(s, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void slider(String title, String key, int min, int max, int def, String unit) {
+        LinearLayout card = card();
+        int now = prefs.getInt(key, def);
+        TextView name = label(title + "  ·  " + now + unit, 16, R.color.text, false);
+        card.addView(name);
         SeekBar s = new SeekBar(this);
         s.setMax(max - min);
-        s.setProgress(prefs.getInt(key, def) - min);
+        s.setProgress(now - min);
         s.setProgressTintList(ColorStateList.valueOf(getColor(R.color.accent)));
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int value, boolean user) {
                 prefs.edit().putInt(key, value + min).apply();
-                if (IslandService.instance != null) IslandService.instance.reposition();
+                name.setText(title + "  ·  " + (value + min) + unit);
+                changed(false);
             }
             public void onStartTrackingTouch(SeekBar bar) {}
             public void onStopTrackingTouch(SeekBar bar) {}
         });
-        card.addView(s, new LinearLayout.LayoutParams(-1, dp(40)));
+        card.addView(s, new LinearLayout.LayoutParams(-1, dp(36)));
     }
 
-    private LinearLayout card(int top, int bottom) {
+    private void choice(String title, String key, int selected, String[] names) {
+        LinearLayout card = card();
+        card.addView(label(title, 16, R.color.text, false));
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(10), 0, 0);
+        for (int i = 0; i < names.length; i++) {
+            int value = i;
+            pill(row, names[i], i != selected, () -> {
+                prefs.edit().putInt(key, value).apply();
+                changed(true);
+            });
+        }
+        card.addView(row);
+    }
+
+    private void pill(LinearLayout row, String text, boolean quiet, Runnable action) {
+        TextView b = label(text, 15, quiet ? R.color.text : R.color.on_accent, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(shape(getColor(quiet ? R.color.bg : R.color.accent), 24, 24));
+        b.setOnClickListener(v -> action.run());
+        bouncy(b);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1);
+        p.setMargins(dp(3), 0, dp(3), 0);
+        row.addView(b, p);
+    }
+
+    private void info(String name, String value) {
+        LinearLayout card = card();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.addView(label(name, 16, R.color.text, false), new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(label(value, 16, R.color.accent, true));
+    }
+
+    /** Swatches, plus "+" to mix any colour. auto adds an "accent colour" swatch. */
+    private void colorRow(String title, String key, int def, boolean auto) {
+        LinearLayout card = card();
+        card.addView(label(title, 16, R.color.text, false));
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(10), 0, 0);
+        int now = prefs.getInt(key, def);
+        int[] colors = {0xFF000000, 0xFFFFFFFF, 0xFF0A84FF, 0xFF30D158, 0xFFFF453A, 0xFFFF9F0A, 0xFFBF5AF2};
+        if (auto) colors[0] = -1;
+        boolean listed = false;
+        for (int c : colors) {
+            listed |= c == now;
+            swatch(row, c == -1 ? "A" : c == now ? "✓" : "", c == -1 ? getColor(R.color.accent) : c,
+                    c == now, () -> {
+                prefs.edit().putInt(key, c).apply();
+                changed(true);
+            });
+        }
+        swatch(row, "+", listed ? getColor(R.color.bg) : now, !listed, () -> mixer(title, key, now));
+        card.addView(row);
+    }
+
+    private void swatch(LinearLayout row, String mark, int color, boolean selected, Runnable action) {
+        TextView t = label(mark, 16, R.color.text, true);
+        t.setTextColor(Style.contrast(color));
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(color);
+        d.setStroke(dp(selected ? 3 : 1), getColor(selected ? R.color.accent : R.color.sub));
+        t.setBackground(d);
+        t.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(36), 1);
+        p.setMargins(dp(2), 0, dp(2), 0);
+        row.addView(t, p);
+    }
+
+    private void mixer(String title, String key, int start) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(start == -1 ? getColor(R.color.accent) : start, hsv);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        View preview = new View(this);
+        preview.setBackgroundColor(Color.HSVToColor(hsv));
+        box.addView(preview, new LinearLayout.LayoutParams(-1, dp(56)));
+        String[] names = {"Hue", "Saturation", "Brightness"};
+        for (int i = 0; i < 3; i++) {
+            int k = i;
+            float scale = i == 0 ? 1 : 100;
+            box.addView(label(names[i], 14, R.color.sub, false));
+            SeekBar s = new SeekBar(this);
+            s.setMax(i == 0 ? 359 : 100);
+            s.setProgress(Math.round(hsv[i] * scale));
+            s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                    hsv[k] = value / scale;
+                    preview.setBackgroundColor(Color.HSVToColor(hsv));
+                }
+                public void onStartTrackingTouch(SeekBar bar) {}
+                public void onStopTrackingTouch(SeekBar bar) {}
+            });
+            box.addView(s, new LinearLayout.LayoutParams(-1, dp(40)));
+        }
+        new android.app.AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setPositiveButton("Use color", (d, w) -> {
+                    prefs.edit().putInt(key, Color.HSVToColor(hsv)).apply();
+                    changed(true);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(20), dp(16), dp(20), dp(16));
-        c.setBackground(shape(getColor(R.color.card), top, bottom));
-        add(c, -1, -2, 3);
+        c.setPadding(dp(18), dp(14), dp(18), dp(14));
+        c.setBackground(shape(getColor(R.color.card), 18, 18));
+        add(c, -1, -2, 4);
         return c;
     }
 
