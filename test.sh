@@ -49,5 +49,5 @@ adb shell "echo '<map><int name=\"style\" value=\"1\" /><int name=\"glowOn\" val
 adb shell settings put secure enabled_accessibility_services $P/$P.IslandService; sleep 5
 for d in player split; do adb shell am start -n $P/.MainActivity --es demo $d; shot glow-$d; done
 adb shell am start -W -n $P/.MainActivity; sleep 2
-for i in 1 2 3 4; do adb shell input swipe 500 1900 500 500 250; sleep 1; shot settings-$i; done
+for i in 1 2 3 4 5 6; do adb shell input swipe 500 1900 500 500 250; sleep 1; shot settings-$i; done
 adb logcat -d | grep -E -A15 'FATAL EXCEPTION|ANR in com.example' > shots/crashes.txt || true

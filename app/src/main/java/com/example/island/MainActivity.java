@@ -120,7 +120,7 @@ public class MainActivity extends Activity {
         section("Glow");
         toggle("Glow", "glowOn", 0, false);
         if (style.get("glowOn", 0) == 1) {
-            colorRow("Glow color", "glowColor", -1, true);
+            colorRow("Glow color", "glowColor", 0, true);
             slider("Glow strength", "glow", 10, 100, 50, "%");
             toggle("Pulsing glow", "pulse", 0, false);
         }
@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
     private void preset(int style, int solid, int shadow, int glow, int radius) {
         prefs.edit().putInt("style", style).putInt("op", solid).putInt("shadowOn", shadow)
                 .putInt("glowOn", glow).putInt("radius", radius).putInt("night", 0)
-                .putInt("accentOn", 0).putInt("glowColor", glow == 1 ? 0xFFBF5AF2 : -1)
+                .putInt("accentOn", 0).putInt("glowColor", glow == 1 ? 0xFFBF5AF2 : 0)
                 .putInt("pulse", glow).apply();
         changed(true);
         if (IslandService.instance != null) IslandService.instance.demo("player");
@@ -321,11 +321,11 @@ public class MainActivity extends Activity {
         row.setPadding(0, dp(10), 0, 0);
         int now = prefs.getInt(key, def);
         int[] colors = {0xFF000000, 0xFFFFFFFF, 0xFF0A84FF, 0xFF30D158, 0xFFFF453A, 0xFFFF9F0A, 0xFFBF5AF2};
-        if (auto) colors[0] = -1;
+        if (auto) colors[0] = 0;   // 0 means follow the accent colour
         boolean listed = false;
         for (int c : colors) {
             listed |= c == now;
-            swatch(row, c == -1 ? "A" : c == now ? "✓" : "", c == -1 ? getColor(R.color.accent) : c,
+            swatch(row, auto && c == 0 ? "A" : c == now ? "✓" : "", auto && c == 0 ? getColor(R.color.accent) : c,
                     c == now, () -> {
                 prefs.edit().putInt(key, c).apply();
                 changed(true);
@@ -352,7 +352,7 @@ public class MainActivity extends Activity {
 
     private void mixer(String title, String key, int start) {
         float[] hsv = new float[3];
-        Color.colorToHSV(start == -1 ? getColor(R.color.accent) : start, hsv);
+        Color.colorToHSV(start == 0 ? getColor(R.color.accent) : start, hsv);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(12), dp(24), 0);

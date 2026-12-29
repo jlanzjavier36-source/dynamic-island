@@ -55,7 +55,7 @@ class Style {
     int onAccent() { return contrast(accent()); }
     int opacity() { return Math.round(get("op", 95) * 2.55f); }
     int shadowColor() { return get("shadowColor", Color.BLACK); }
-    int glowColor() { return get("glowColor", -1) == -1 ? accent() : get("glowColor", -1); }
+    int glowColor() { return get("glowColor", 0) == 0 ? accent() : get("glowColor", 0); }   // 0 = accent
 
     static int contrast(int c) { return Color.luminance(c) > 0.35f ? 0xFF111114 : Color.WHITE; }
 
