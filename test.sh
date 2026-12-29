@@ -25,4 +25,17 @@ for v in old new; do
   adb pull /sdcard/$v.mp4 shots/$v.mp4
   adb exec-out screencap -p > shots/$v-after.png
 done
+# reply from the island: open the sample message, tap Reply, type, send
+adb shell am force-stop $P; sleep 3
+adb shell settings put secure enabled_accessibility_services $P/$P.IslandService; sleep 5
+adb shell am start -W -n $P/.MainActivity; sleep 2
+adb shell am start -n $P/.MainActivity --es demo message; sleep 2
+D=$(adb shell wm density | grep -oE '[0-9]+' | tail -1); W=$(adb shell wm size | grep -oE '[0-9]+x' | head -1 | tr -d x)
+adb exec-out screencap -p > shots/reply-1.png
+adb shell input tap $((W/2)) $((108*D/160)); sleep 3
+adb exec-out screencap -p > shots/reply-2.png
+adb shell input text "Yes%ssee%syou%sat%s8"; sleep 2
+adb exec-out screencap -p > shots/reply-3.png
+adb shell input keyevent KEYCODE_ENTER; sleep 1
+adb exec-out screencap -p > shots/reply-4.png
 adb logcat -d | grep -E -A15 'FATAL EXCEPTION|ANR in com.example' > shots/crashes.txt || true

@@ -7,6 +7,7 @@ import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -31,23 +32,29 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
 import android.os.BatteryManager;
+import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.service.notification.StatusBarNotification;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.animation.OvershootInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Chronometer;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -63,7 +70,8 @@ import java.util.Locale;
 public class IslandService extends AccessibilityService {
     static IslandService instance;
 
-    private static final int COMPACT = 0, EXPANDED = 1, ALERT = 2, EVENT = 3, TOOLS = 4;
+    private static final int COMPACT = 0, EXPANDED = 1, ALERT = 2, EVENT = 3, TOOLS = 4, REPLY = 5;
+    private static final String DEMO_REPLY = "com.example.island.DEMO_REPLY";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final HashSet<String> dismissed = new HashSet<>();
@@ -78,13 +86,17 @@ public class IslandService extends AccessibilityService {
     private int mode = COMPACT, slide;
     private String focus;          // key of the activity shown expanded
     private String shown = "";     // what is on screen, to avoid needless animation
+    private Live replyTo;
+    private Notification.Action replyAction;
+    private String repliedKey;
+    private long repliedAt;
     private Live alert, recent;    // recent: last message, still swipeable for a minute
     private String eventLeft, eventRight;
     private int eventIcon;
     private boolean eventBad;
     private long startedAt, stopwatch, pausedAt;
 
-    private final Runnable collapse = () -> { alert = null; mode = COMPACT; render(); };
+    private final Runnable collapse = () -> { alert = null; replyTo = null; mode = COMPACT; setTyping(false); render(); };
     private final Runnable clearDemo = () -> { demos.clear(); collapse.run(); };
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -92,6 +104,9 @@ public class IslandService extends AccessibilityService {
             String a = String.valueOf(i.getAction());
             if (isInitialStickyBroadcast()) return;
             switch (a) {
+                case DEMO_REPLY:
+                    event(R.drawable.ms_notifications, "Reply", "Sent");
+                    break;
                 case Intent.ACTION_POWER_CONNECTED:
                     event(R.drawable.ms_bolt, "Charging", battery() + "%");
                     break;
@@ -173,7 +188,9 @@ public class IslandService extends AccessibilityService {
         f.addAction(Intent.ACTION_USER_PRESENT);
         f.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
         f.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
-        registerReceiver(receiver, f);
+        f.addAction(DEMO_REPLY);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(receiver, f);
         ((CameraManager) getSystemService(CAMERA_SERVICE)).registerTorchCallback(torch, handler);
         ((AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback(audio, handler);
 
@@ -235,7 +252,9 @@ public class IslandService extends AccessibilityService {
     }
 
     void alert(StatusBarNotification n) {
-        if (island == null || locked() || pref("alerts", 1) == 0) return;
+        if (island == null || locked() || pref("alerts", 1) == 0 || mode == REPLY) return;
+        // Messaging apps repost the chat right after you reply; don't pop that up.
+        if (n.getKey().equals(repliedKey) && SystemClock.elapsedRealtime() - repliedAt < 4000) return;
         alert = recent = from(n);
         if (alert.call) focus = null;
         else handler.postDelayed(() -> forget(n.getKey()), 60000);
@@ -252,7 +271,7 @@ public class IslandService extends AccessibilityService {
     }
 
     void event(int icon, String left, String right) {
-        if (island == null || pref("events", 1) == 0 || mode == ALERT) return;
+        if (island == null || pref("events", 1) == 0 || mode == ALERT || mode == REPLY) return;
         eventLeft = left;
         eventRight = right;
         eventIcon = icon;
@@ -268,6 +287,7 @@ public class IslandService extends AccessibilityService {
         if (island == null) return;
         handler.removeCallbacks(clearDemo);
         handler.removeCallbacks(collapse);
+        setTyping(false);
         demos.clear();
         dismissed.clear();
         alert = null;
@@ -300,6 +320,14 @@ public class IslandService extends AccessibilityService {
             alert.title = "Alex";
             alert.text = "Are we still on for tonight?";
             alert.icon = getDrawable(R.mipmap.ic_launcher);
+            alert.key = "demo-message";
+            Intent sent = new Intent(DEMO_REPLY).setPackage(getPackageName());
+            PendingIntent p = PendingIntent.getBroadcast(this, 0, sent, PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+            alert.actions = new Notification.Action[]{new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ms_notifications), "Reply", p)
+                    .addRemoteInput(new RemoteInput.Builder("text").setLabel("Message Alex").build())
+                    .build()};
             mode = ALERT;
         }
         if (what.equals("tools")) mode = TOOLS;
@@ -454,6 +482,7 @@ public class IslandService extends AccessibilityService {
 
         // Lets buttons inside still work while swipes are caught here.
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (mode == REPLY) return false;   // let the text box handle its own touches
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 x = e.getRawX(); y = e.getRawY(); held = false;
             }
@@ -467,6 +496,7 @@ public class IslandService extends AccessibilityService {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if (mode == REPLY) return true;
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) press(0.94f);
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) press(1);
@@ -584,7 +614,8 @@ public class IslandService extends AccessibilityService {
     // ---------- drawing ----------
 
     private void render() {
-        if (island == null) return;
+        // Never rebuild the text box while it is being typed in.
+        if (island == null || (mode == REPLY && shown.startsWith(REPLY + ""))) return;
         boolean landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
         island.setVisibility(landscape ? View.GONE : View.VISIBLE);
@@ -607,6 +638,10 @@ public class IslandService extends AccessibilityService {
             content = card(alert);
             w = full;
             h = dp(alert.actions != null ? 132 : 84);
+        } else if (mode == REPLY && replyTo != null) {
+            content = replyPanel();
+            w = full;
+            h = dp(132);
         } else if (mode == TOOLS) {
             content = toolPanel();
             w = full;
@@ -791,8 +826,11 @@ public class IslandService extends AccessibilityService {
                 b.setGravity(Gravity.CENTER);
                 b.setBackground(chip(18));
                 b.setOnClickListener(v -> {
-                    if (action.actionIntent != null) send(action.actionIntent);
-                    collapse.run();
+                    if (textInput(action) != null) startReply(l, action);
+                    else {
+                        if (action.actionIntent != null) send(action.actionIntent);
+                        collapse.run();
+                    }
                 });
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(36), 1);
                 p.setMargins(dp(3), 0, dp(3), 0);
@@ -801,6 +839,107 @@ public class IslandService extends AccessibilityService {
             col.addView(buttons);
         }
         return col;
+    }
+
+    // ---------- replying ----------
+
+    private static RemoteInput textInput(Notification.Action a) {
+        if (a.getRemoteInputs() != null)
+            for (RemoteInput r : a.getRemoteInputs()) if (r.getAllowFreeFormInput()) return r;
+        return null;
+    }
+
+    private void startReply(Live l, Notification.Action action) {
+        handler.removeCallbacks(collapse);
+        handler.removeCallbacks(clearDemo);
+        replyTo = l;
+        replyAction = action;
+        mode = REPLY;
+        shown = "";
+        setTyping(true);
+        render();
+    }
+
+    /** The island only takes keyboard focus while replying, so it never steals it otherwise. */
+    private void setTyping(boolean typing) {
+        if (island == null) return;
+        int flags = lp.flags & ~(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        flags |= typing ? WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        if (flags == lp.flags) return;
+        lp.flags = flags;
+        wm.updateViewLayout(island, lp);
+    }
+
+    private View replyPanel() {
+        LinearLayout col = column();
+        TextView close = text("✕", sub(), 18);
+        close.setPadding(dp(12), 0, dp(4), 0);
+        close.setOnClickListener(v -> collapse.run());
+        col.addView(header(replyTo, 36, close));
+
+        RemoteInput input = textInput(replyAction);
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(0, dp(10), 0, 0);
+        EditText box = new EditText(this) {
+            @Override public boolean onKeyPreIme(int key, KeyEvent e) {   // Back closes the reply
+                if (key != KeyEvent.KEYCODE_BACK) return super.onKeyPreIme(key, e);
+                if (e.getAction() == KeyEvent.ACTION_UP) collapse.run();
+                return true;
+            }
+        };
+        box.setHint(input.getLabel() != null ? input.getLabel() : "Reply");
+        box.setTextColor(fg());
+        box.setHintTextColor(sub());
+        box.setTextSize(15);
+        box.setSingleLine(true);
+        box.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        box.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        box.setBackground(chip(20));
+        box.setPadding(dp(14), 0, dp(14), 0);
+        line.addView(box, new LinearLayout.LayoutParams(0, dp(42), 1));
+        TextView send = text("Send", color(R.color.island_on_accent), 14);
+        send.setGravity(Gravity.CENTER);
+        GradientDrawable d = chip(20);
+        d.setColor(accent());
+        send.setBackground(d);
+        send.setOnClickListener(v -> sendReply(box.getText().toString()));
+        box.setOnEditorActionListener((v, id, e) -> {
+            sendReply(box.getText().toString());
+            return true;
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(68), dp(42));
+        p.leftMargin = dp(8);
+        line.addView(send, p);
+        col.addView(line);
+        box.postDelayed(() -> {
+            box.requestFocus();
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .showSoftInput(box, InputMethodManager.SHOW_IMPLICIT);
+        }, 250);
+        return col;
+    }
+
+    private void sendReply(String message) {
+        if (message.trim().isEmpty() || replyTo == null) return;
+        Intent fill = new Intent();
+        Bundle results = new Bundle();
+        for (RemoteInput r : replyAction.getRemoteInputs()) results.putCharSequence(r.getResultKey(), message);
+        RemoteInput.addResultsToIntent(replyAction.getRemoteInputs(), fill, results);
+        boolean ok = true;
+        try {
+            replyAction.actionIntent.send(this, 0, fill);
+        } catch (PendingIntent.CanceledException e) {
+            ok = false;
+        }
+        repliedKey = replyTo.key;
+        repliedAt = SystemClock.elapsedRealtime();
+        if (recent != null && recent.key != null && recent.key.equals(replyTo.key)) recent = null;
+        collapse.run();
+        if (!ok) event(R.drawable.ms_notifications, "Reply", "Failed");
     }
 
     private View toolPanel() {
