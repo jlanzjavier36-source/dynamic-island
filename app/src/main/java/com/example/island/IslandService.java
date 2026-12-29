@@ -227,7 +227,6 @@ public class IslandService extends AccessibilityService {
 
     void reposition() {
         if (island == null) return;
-        shown = "";
         render();
     }
 
@@ -679,7 +678,7 @@ public class IslandService extends AccessibilityService {
         if (split) halo.bubble(screen / 2f + sideLp.x - pillH / 2f, sideLp.y, pillH);
         else halo.bubble(0, 0, 0);
         drawHalo();
-        String now = mode + key + surface() + " " + opacity() + " " + w + "x" + h + "@" + x + "," + y + idle;
+        String now = mode + key + pref("radius", 40) + " " + surface() + " " + opacity() + " " + w + "x" + h + "@" + x + "," + y + idle;
         boolean changed = !now.equals(shown);
         shown = now;
         island.removeAllViews();

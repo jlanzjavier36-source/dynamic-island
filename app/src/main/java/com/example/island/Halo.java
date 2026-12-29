@@ -16,20 +16,30 @@ class Halo extends View {
     private final RectF main = new RectF(), bubble = new RectF(), tmp = new RectF();
     private float radius;
     private int shadow, shadowColor, glow, glowColor;
-    private boolean pulse;
+    private boolean pulse, visible;
+    private final Runnable beat = this::invalidate;
 
     Halo(Context c) {
         super(c);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);   // needed for soft blurred edges
+        // Old Android can only blur in software; newer phones draw it on the GPU without stutter.
+        if (android.os.Build.VERSION.SDK_INT < 28) setLayerType(LAYER_TYPE_SOFTWARE, null);
+        setAlpha(0);
     }
 
     /** Strengths are 0..100; 0 turns that effect off. */
     void effects(int shadow, int shadowColor, int glow, int glowColor, boolean pulse) {
-        this.shadow = shadow;
-        this.shadowColor = shadowColor;
-        this.glow = glow;
-        this.glowColor = glowColor;
-        this.pulse = pulse;
+        boolean on = shadow > 0 || glow > 0;
+        if (on) {   // keep the old values while fading out
+            this.shadow = shadow;
+            this.shadowColor = shadowColor;
+            this.glow = glow;
+            this.glowColor = glowColor;
+            this.pulse = pulse;
+        }
+        if (on != visible) {   // fade instead of popping on and off
+            visible = on;
+            animate().alpha(on ? 1 : 0).setDuration(on ? 320 : 180).start();
+        }
         invalidate();
     }
 
@@ -49,7 +59,8 @@ class Halo extends View {
         if (shadow == 0 && glow == 0) return;
         around(canvas, main, radius);
         around(canvas, bubble, bubble.height() / 2);
-        if (pulse && glow > 0 && !main.isEmpty()) postInvalidateDelayed(50);
+        removeCallbacks(beat);   // only ever one pending frame
+        if (visible && pulse && glow > 0) postDelayed(beat, 32);
     }
 
     private void around(Canvas canvas, RectF r, float corner) {
@@ -66,7 +77,7 @@ class Halo extends View {
             canvas.drawRoundRect(r, corner, corner, paint);
         }
         if (glow > 0) {
-            float wave = pulse ? 0.7f + 0.3f * (float) Math.sin(SystemClock.uptimeMillis() / 450.0) : 1;
+            float wave = pulse ? 0.88f + 0.12f * (float) Math.sin(SystemClock.uptimeMillis() / 600.0) : 1;
             paint.setShadowLayer((4 + glow * 0.2f) * d * wave, 0, 0, alpha(glowColor, wave));
             tmp.set(r);
             tmp.inset(-d, -d);

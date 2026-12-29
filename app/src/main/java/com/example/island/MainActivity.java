@@ -175,7 +175,12 @@ public class MainActivity extends Activity {
             return in;
         });
         setContentView(scroll);
-        scroll.post(() -> scroll.scrollTo(0, at));
+        scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0, at);
+            }
+        });
 
         if (!entered) {   // cards glide up one after another, first launch only
             entered = true;
